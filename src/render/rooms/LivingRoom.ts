@@ -5,10 +5,12 @@ import { SceneryBatch } from '../SceneryBatch';
 import {
   createLinoTexture,
   createParquetTexture,
+  createRagRugTexture,
   createRugTexture,
   createTestCardTexture,
   createWallpaperTexture,
 } from '../textures';
+import { createDoor, place } from './furniture';
 import { addToys } from './livingRoomToys';
 import { addBoxes, addFloor, addWall, FLOOR_Y, Room, WHITE } from './Room';
 
@@ -16,15 +18,23 @@ const RUG_Y = -0.045;
 const NORTH = -86;
 const SOUTH = 82;
 const WEST = -108;
-const EAST = 108;
+const EAST = 174;
 /** Both faces of the wall between the living room and the kitchen. */
 const DIVIDER_WEST = 45.5;
 const DIVIDER_EAST = 48.7;
+/** Both faces of the wall between the kitchen and the hallway. */
+const HALL_WEST = 112;
+const HALL_EAST = 115;
 const DOOR_TOP = 64;
 /** The track leaves for the kitchen through one door and returns by the other. */
 const DOORS: readonly (readonly [from: number, to: number])[] = [
   [-62, -36.4],
   [35.2, 60.8],
+];
+/** Wide openings between the kitchen and the retro hallway. */
+const HALL_DOORS: readonly (readonly [from: number, to: number])[] = [
+  [-60, -35],
+  [0, 24],
 ];
 
 const color = (hex: number) => new THREE.Color(hex);
@@ -80,17 +90,17 @@ const LOOKOUTS: readonly Lookout[] = [
   },
   // By the balcony door in the kitchen
   {
-    x: 90,
+    x: 84,
     z: 67,
-    faces: [70, 36],
+    faces: [96, 36],
     posture: 'lying',
     hands: 'chin',
-    from: 345,
-    to: 465,
+    from: 480,
+    to: 610,
   },
 ];
 
-/** The flat around LIVING_ROOM_TRACK, which goes on to the kitchen. */
+/** The flat around LIVING_ROOM_TRACK: living room, kitchen and retro hallway. */
 export class LivingRoom extends Room {
   readonly lookouts = LOOKOUTS;
   private readonly prng = createPrng(20);
@@ -110,6 +120,7 @@ export class LivingRoom extends Room {
     this.addWallUnit(background);
     this.addRadiator(background);
     this.addKitchen(background);
+    this.addHallway(background);
     this.addFurniture(furniture, background);
   }
 
@@ -137,12 +148,34 @@ export class LivingRoom extends Room {
     const lino = new SceneryBatch();
     addFloor(
       lino,
-      [(DIVIDER_WEST + DIVIDER_EAST) / 2, EAST],
+      [(DIVIDER_WEST + DIVIDER_EAST) / 2, (HALL_WEST + HALL_EAST) / 2],
       [NORTH, SOUTH],
       FLOOR_Y,
       (x, z) => [x / 12.8, z / 12.8],
     );
     this.addMesh('room_lino', lino, this.texturedMaterial(createLinoTexture()));
+
+    const hallFloor = new SceneryBatch();
+    addFloor(
+      hallFloor,
+      [(HALL_WEST + HALL_EAST) / 2, EAST],
+      [NORTH, SOUTH],
+      FLOOR_Y,
+      (x, z) => [(x + z) / plankTile, (x - z) / plankTile],
+    );
+    this.addMesh(
+      'room_hall_parquet',
+      hallFloor,
+      this.texturedMaterial(createParquetTexture()),
+    );
+
+    const runner = new SceneryBatch();
+    addFloor(runner, [128, 162], [-66, 52], RUG_Y, (x, z) => [x / 22, z / 22]);
+    this.addMesh(
+      'room_hall_runner',
+      runner,
+      this.texturedMaterial(createRagRugTexture()),
+    );
 
     const rug = new SceneryBatch();
     const ring = 13.5;
@@ -208,6 +241,37 @@ export class LivingRoom extends Room {
     }
     addDivider(wallFrom, SOUTH);
     addSkirting([DIVIDER_WEST - 0.6, DIVIDER_EAST + 0.6], [wallFrom, SOUTH]);
+
+    // Second divider wall between kitchen and retro hallway
+    const addHallDivider = (minZ: number, maxZ: number, bottom?: number) => {
+      addWall(
+        painted,
+        [HALL_WEST, minZ],
+        [HALL_WEST, maxZ],
+        KITCHEN_WALL,
+        bottom,
+      );
+      addWall(papered, [HALL_EAST, maxZ], [HALL_EAST, minZ], WHITE, bottom);
+    };
+    let hallFrom = NORTH;
+    for (const [from, to] of HALL_DOORS) {
+      addHallDivider(hallFrom, from);
+      addSkirting([HALL_WEST - 0.6, HALL_EAST + 0.6], [hallFrom, from]);
+      addHallDivider(from, to, DOOR_TOP);
+      hallFrom = to;
+      const frame = [HALL_WEST - 0.8, HALL_EAST + 0.8] as const;
+      painted.addBox(frame, [FLOOR_Y, DOOR_TOP], [from - 1.6, from], CREAM);
+      painted.addBox(frame, [FLOOR_Y, DOOR_TOP], [to, to + 1.6], CREAM);
+      painted.addBox(
+        frame,
+        [DOOR_TOP, DOOR_TOP + 2.4],
+        [from - 1.6, to + 1.6],
+        CREAM,
+      );
+      painted.addBox(frame, [FLOOR_Y, -0.03], [from, to], OAK);
+    }
+    addHallDivider(hallFrom, SOUTH);
+    addSkirting([HALL_WEST - 0.6, HALL_EAST + 0.6], [hallFrom, SOUTH]);
 
     this.addMesh(
       'room_wallpaper',
@@ -408,65 +472,113 @@ export class LivingRoom extends Room {
     }
   }
 
+  /** Kitchen cabinets, cooker and fridge along the north wall (clear of hallway doors). */
   private addKitchen(batch: SceneryBatch): void {
-    const front = EAST - 18;
+    const front = NORTH + 17.5;
     addBoxes(batch, [
-      [[front + 2, EAST - 1], [FLOOR_Y, 3], [-66, 26], BLACK],
-      [[front - 0.6, EAST - 1], [26.6, 28], [-66, 26], WORKTOP],
-      [[front, EAST - 1], [3, 26.6], [-66, 26], CREAM],
+      [[50, 92], [FLOOR_Y, 3], [NORTH + 1, front - 2], BLACK],
+      [[50, 92], [26.6, 28], [NORTH + 1, front + 0.6], WORKTOP],
+      [[50, 92], [3, 26.6], [NORTH + 1, front], CREAM],
     ]);
-    const addDoor = (from: number, to: number, bottom: number, top: number) => {
+    // Cupboard doors
+    for (const from of [51, 61.5]) {
       batch.addBox(
-        [front - 0.5, front],
-        [bottom, top],
-        [from, to],
+        [from, from + 9.8],
+        [4, 26],
+        [front, front + 0.5],
         KITCHEN_FRONT,
       );
       batch.addBox(
-        [front - 1.1, front - 0.5],
-        [top - 1.6, top - 1],
-        [(from + to) / 2 - 1.6, (from + to) / 2 + 1.6],
+        [from + 3.4, from + 6.4],
+        [24.4, 25],
+        [front + 0.5, front + 1.1],
         CHROME,
       );
-    };
-    for (const from of [-65.4, -50.2, 11]) {
-      addDoor(from, from + 14.4, 4, 19.4);
-      addDoor(from, from + 14.4, 20.2, 26);
     }
-    for (const bottom of [4, 11.6, 19.2]) {
-      addDoor(-7, 10.2, bottom, bottom + 6.8);
+    // Cooker with oven door and row of knobs
+    batch.addBox([72.5, 91.5], [3.4, 26.6], [front, front + 0.6], CREAM);
+    batch.addBox([74, 90], [6, 18], [front + 0.6, front + 1.0], BLACK);
+    batch.addBox([74.5, 89.5], [19, 19.8], [front + 0.6, front + 1.8], CHROME);
+    for (let i = 0; i < 4; i += 1) {
+      const x = 74.5 + i * 3.8;
+      batch.addBox([x, x + 1.6], [22, 23.8], [front + 0.6, front + 1.4], BLACK);
     }
-
-    // Cooker with the oven door and a row of knobs
-    addBoxes(batch, [
-      [[front - 0.8, front], [3.4, 26.6], [-35, -8], CREAM],
-      [[front - 1.2, front - 0.8], [6, 18], [-32, -11], BLACK],
-      [[front - 2, front - 0.8], [19, 19.8], [-31, -12], CHROME],
-    ]);
-    for (let i = 0; i < 5; i += 1) {
-      const z = -30 + i * 4.2;
-      batch.addBox([front - 1.6, front - 0.8], [22, 23.8], [z, z + 1.8], BLACK);
-    }
-
     // Fridge
     addBoxes(batch, [
-      [[front - 1, EAST - 1], [1, 46], [30, 48], CREAM],
-      [[front - 1.5, front - 1], [2, 32], [30.4, 47.6], WHITE],
-      [[front - 1.5, front - 1], [33, 45], [30.4, 47.6], WHITE],
-      [[front - 2.4, front - 1.5], [22, 30], [32, 33], CHROME],
-      [[front - 2.4, front - 1.5], [35, 41], [32, 33], CHROME],
-      [[front + 1, EAST - 2], [FLOOR_Y, 1], [31, 47], BLACK],
+      [[93, 110], [1, 46], [NORTH + 1, front + 1], CREAM],
+      [[93.4, 109.6], [2, 32], [front + 1, front + 1.5], WHITE],
+      [[93.4, 109.6], [33, 45], [front + 1, front + 1.5], WHITE],
+      [[94.5, 95.5], [22, 30], [front + 1.5, front + 2.4], CHROME],
+      [[94.5, 95.5], [35, 41], [front + 1.5, front + 2.4], CHROME],
+      [[94, 109], [FLOOR_Y, 1], [NORTH + 2, front - 1], BLACK],
     ]);
 
-    // Stool
-    batch.addBox([50.5, 61], [13, 14.6], [-4, 6.5], SOFA);
-    for (const x of [51, 59]) {
+    // Stool well clear of track at x = 24, x = 96 and z = 12
+    batch.addBox([56, 66.5], [13, 14.6], [-4, 6.5], SOFA);
+    for (const x of [56.5, 64.5]) {
       for (const z of [-3.5, 4.5]) {
         batch.addBox([x, x + 1.4], [FLOOR_Y, 13], [z, z + 1.4], CHROME);
       }
     }
 
     this.addBalconyDoor(batch);
+  }
+
+  /** Retro apartment hallway (předsíň) with entrance door, coat rack and shoe cabinet. */
+  private addHallway(batch: SceneryBatch): void {
+    // Front entrance door on north wall + doormat
+    place(batch, createDoor(VENEER, VENEER_DARK), 144, FLOOR_Y, NORTH, 0);
+    batch.addBox([132, 156], [FLOOR_Y, 0.08], [NORTH + 2, NORTH + 12], SOFA);
+
+    // Coat rack and hanging retro coats on the east wall (clear of road at x = 158)
+    addBoxes(batch, [
+      [[EAST - 1.4, EAST], [26, 48], [-34, -2], VENEER],
+      [[EAST - 5, EAST], [47, 48.5], [-34, -2], OAK],
+    ]);
+    for (const [cz, coat] of [
+      [-28, SOFA],
+      [-20, color(0x3f5f68)],
+      [-12, color(0x6d5a3b)],
+    ] as const) {
+      batch.addBox(
+        [EAST - 5.2, EAST - 1.8],
+        [10, 42],
+        [cz - 2.6, cz + 2.6],
+        coat,
+      );
+    }
+
+    // Umbrella stand near the entrance corner
+    batch.addGeometry(
+      new THREE.CylinderGeometry(2.6, 2.2, 11, 10).translate(
+        166,
+        FLOOR_Y + 5.5,
+        -72,
+      ),
+      VENEER_DARK,
+    );
+
+    // Wooden shoe cabinet ("botník") and tall mirror on south wall
+    addBoxes(batch, [
+      [[126, 162], [FLOOR_Y, 18], [SOUTH - 10, SOUTH], VENEER_LIGHT],
+      [[125.4, 162.6], [18, 19.2], [SOUTH - 10.6, SOUTH], VENEER_DARK],
+      [[136, 152], [24, 58], [SOUTH - 1.2, SOUTH], OAK],
+      [
+        [137.4, 150.6],
+        [25.4, 56.6],
+        [SOUTH - 1.5, SOUTH - 1.2],
+        color(0xcbdbe0),
+      ],
+    ]);
+    // Oversized pair of hallway boots beside the shoe cabinet
+    for (const bx of [165, 169]) {
+      batch.addBox(
+        [bx, bx + 2.8],
+        [FLOOR_Y, 5.5],
+        [SOUTH - 8, SOUTH - 3],
+        BLACK,
+      );
+    }
   }
 
   /** Glazed almost to the floor, the only place where the outside shows. */

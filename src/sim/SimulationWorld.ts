@@ -313,6 +313,24 @@ export class SimulationWorld {
         .setRestitution(0.25);
       this.world.createCollider(desc, body);
     }
+
+    // Physical toy-block obstacles added by Make Way mods
+    for (const obs of this.track.obstacles) {
+      const sample = this.sampleAtDistance(obs.distance);
+      const pt = offsetFromCentre(sample, obs.lateral);
+      const yaw = getYaw(sample);
+      const desc = RAPIER.ColliderDesc.cuboid(
+        obs.halfWidth,
+        obs.height / 2,
+        obs.halfDepth,
+      )
+        .setTranslation(pt.x, pt.y + obs.height / 2, pt.z)
+        .setRotation({ x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) })
+        .setCollisionGroups(TRACK_GROUPS)
+        .setFriction(0.05)
+        .setRestitution(0.3);
+      this.world.createCollider(desc, body);
+    }
   }
 
   private sampleAtDistance(distance: number): TrackSample {
@@ -334,22 +352,47 @@ export class SimulationWorld {
     return true;
   }
 
+  private overlapsObstacle(
+    distance: number,
+    lateral: number,
+    margin = 2.4,
+  ): boolean {
+    const { length, obstacles } = this.track;
+    return obstacles.some((obs) => {
+      const diff = Math.abs(distance - obs.distance) % length;
+      const along = Math.min(diff, length - diff);
+      return (
+        along < obs.halfDepth + margin &&
+        Math.abs(lateral - obs.lateral) < obs.halfWidth + 1.4
+      );
+    });
+  }
+
   private buildPickups(): PickupEntity[] {
-    const { length, roadHalfWidth } = this.track;
+    const { length, roadHalfWidth, extraItemBoxDistances } = this.track;
     const pickups: PickupEntity[] = [];
     let nextId = 1;
 
-    // Place 3 rows of 3 mystery item boxes evenly along safe road stretches
-    const boxStations = 3;
+    // Place mystery item box rows evenly along safe road stretches
+    const boxStations = Math.max(3, Math.round(length / 150));
     const boxLaterals = [-2.6, 0, 2.6];
+    const stationDistances: number[] = [];
     for (let s = 0; s < boxStations; s += 1) {
       let dist = ((s + 0.5) / boxStations) * length;
       for (let nudge = 0; nudge < 40; nudge += 1) {
         if (this.isSafeRoadDistance(dist, 16)) break;
         dist = (dist + 6) % length;
       }
+      stationDistances.push(dist);
+    }
+    for (const extraDist of extraItemBoxDistances) {
+      stationDistances.push(extraDist);
+    }
+
+    for (const dist of stationDistances) {
       const sample = this.sampleAtDistance(dist);
       for (const lateral of boxLaterals) {
+        if (this.overlapsObstacle(dist, lateral)) continue;
         const pt = offsetFromCentre(sample, lateral);
         pickups.push({
           id: nextId++,
@@ -364,10 +407,11 @@ export class SimulationWorld {
     }
 
     // Scatter random screws and nuts along drivable sections
+    const sparePartCount = Math.max(SPARE_PART_COUNT, Math.round(length / 38));
     const maxLateral = Math.max(1, roadHalfWidth - 1.4);
     const chosenDistances: number[] = [];
     let attempts = 0;
-    while (chosenDistances.length < SPARE_PART_COUNT && attempts < 200) {
+    while (chosenDistances.length < sparePartCount && attempts < 260) {
       attempts += 1;
       const dist = this.prng.range(30, length - 28);
       if (!this.isSafeRoadDistance(dist, 10)) continue;
@@ -376,8 +420,9 @@ export class SimulationWorld {
         return Math.min(diff, length - diff) < 20;
       });
       if (tooClose) continue;
-      chosenDistances.push(dist);
       const lateral = this.prng.range(-maxLateral, maxLateral);
+      if (this.overlapsObstacle(dist, lateral)) continue;
+      chosenDistances.push(dist);
       const sample = this.sampleAtDistance(dist);
       const pt = offsetFromCentre(sample, lateral);
       pickups.push({
@@ -964,8 +1009,25 @@ export class SimulationWorld {
     for (const pad of this.track.boostPads) {
       const along = (((distance - pad.distance) % length) + length) % length;
       if (
+        along >= 0 &&
         along <= pad.length &&
         Math.abs(lateral - pad.lateral) <= pad.halfWidth + 0.5
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private isOnSlick(car: CarEntity): boolean {
+    const { length } = this.track;
+    const { distance, lateral } = car.laps.position;
+    for (const slick of this.track.slicks) {
+      const along = (((distance - slick.distance) % length) + length) % length;
+      if (
+        along >= 0 &&
+        along <= slick.length &&
+        Math.abs(lateral) <= slick.halfWidth
       ) {
         return true;
       }
@@ -1049,8 +1111,12 @@ export class SimulationWorld {
       const turnRate = canDrift
         ? car.build.turnRate * DRIFT_TURN_BONUS
         : car.build.turnRate;
+      const onSlick = this.isOnSlick(car);
       const wobble =
-        broken >= 3 ? Math.sin(this.tick * 0.25) * 0.08 * (broken - 2) : 0;
+        (broken >= 3 ? Math.sin(this.tick * 0.25) * 0.08 * (broken - 2) : 0) +
+        (onSlick && Math.abs(forwardSpeed) > 4
+          ? Math.sin(this.tick * 0.24 + this.cars.indexOf(car)) * 0.14
+          : 0);
       car.yaw -=
         (clampedSteer + wobble) *
         turnRate *
@@ -1088,7 +1154,11 @@ export class SimulationWorld {
         forwardSpeed = Math.max(-MAX_REVERSE_SPEED, forwardSpeed);
       }
 
-      const grip = canDrift ? DRIFT_GRIP : NORMAL_GRIP;
+      const grip = this.isOnSlick(car)
+        ? 1.1
+        : canDrift
+          ? DRIFT_GRIP
+          : NORMAL_GRIP;
       lateralSpeed *= Math.max(0, 1 - grip * FIXED_DT);
 
       const along = addScaled({ x: 0, y: 0, z: 0 }, forward, forwardSpeed);

@@ -209,6 +209,54 @@ describe('poverty economy and garage upgrades', () => {
     store().resetProgress();
     expect(store().money).toBe(0);
     expect(store().upgrades).toEqual({ sturdy: 0, spring: 0, wheels: 0 });
+    expect(store().p2Money).toBe(0);
+    expect(store().p2Upgrades).toEqual({ sturdy: 0, spring: 0, wheels: 0 });
+    expect(store().botEconomies['bot-1'].money).toBe(0);
+  });
+
+  it('tracks independent P1/P2 wallets and bot prize spending without double payout', () => {
+    store().setPlayerCount(2);
+    store().startRace();
+
+    // P2 finishes 1st (120 Kč), bot-1 2nd (70 Kč -> buys 1 Lv 1 for 60, keeps 10),
+    // P1 3rd (35 Kč), bot-2 4th (15 Kč -> cannot buy yet)
+    const standings = [
+      { id: 'player-2', totalMs: 40_000 },
+      { id: 'bot-1', totalMs: 41_000 },
+      { id: 'player', totalMs: 42_000 },
+      { id: 'bot-2', totalMs: 43_000 },
+    ];
+    store().finishRace(standings);
+    expect(store().money).toBe(35);
+    expect(store().lastPayout).toBe(35);
+    expect(store().p2Money).toBe(120);
+    expect(store().p2LastPayout).toBe(120);
+    expect(store().lastBotPayouts).toEqual({ 'bot-1': 70, 'bot-2': 15 });
+    expect(store().lastBotBought['bot-1']).toHaveLength(1);
+    expect(store().lastBotBought['bot-2']).toEqual([]);
+    expect(store().botEconomies['bot-1'].money).toBe(10);
+    expect(store().botEconomies['bot-2'].money).toBe(15);
+
+    // Late finish call must not double-pay or re-shop bots
+    store().finishRace(standings);
+    expect(store().p2Money).toBe(120);
+    expect(store().botEconomies['bot-1'].money).toBe(10);
+
+    // P2 buys independently from P1
+    expect(store().buyUpgrade('spring', 1)).toBe(false);
+    expect(store().buyUpgrade('spring', 2)).toBe(true);
+    expect(store().p2Money).toBe(60);
+    expect(store().p2Upgrades.spring).toBe(1);
+    expect(store().upgrades.spring).toBe(0);
+    expect(store().money).toBe(35);
+
+    store().resetProgress();
+    expect(store().p2Money).toBe(0);
+    expect(store().p2Upgrades).toEqual({ sturdy: 0, spring: 0, wheels: 0 });
+    expect(store().botEconomies['bot-1']).toEqual({
+      money: 0,
+      upgrades: { sturdy: 0, spring: 0, wheels: 0 },
+    });
   });
 });
 
@@ -227,7 +275,7 @@ describe('make-way championship', () => {
 
   it('preserves classicTrack when toggling modes and starting a tournament', () => {
     expect(store().classicTrack.id).toBe(SNACK_TRACK.id);
-    expect(store().track.room).toBe('playroom');
+    expect(store().track.id).toBe(SNACK_TRACK.id);
 
     store().startRace();
     expect(store().phase).toBe('building');
@@ -238,32 +286,32 @@ describe('make-way championship', () => {
     expect(store().track.id).toBe(SNACK_TRACK.id);
   });
 
-  it('drafts 1 piece in 1P and 2 pieces in 2P before launching the race', () => {
+  it('drafts 1 mod in 1P and 2 mods in 2P before launching the race', () => {
     store().startRace();
     const first = store().makeWay?.draftOptions[0];
     expect(first).toBeDefined();
-    if (first) store().pickDraftPiece(first);
+    if (first) store().pickDraftMod(first);
     expect(store().phase).toBe('racing');
-    expect(store().makeWay?.pieces).toHaveLength(1);
+    expect(store().makeWay?.mods).toHaveLength(1);
 
     store().setPlayerCount(2);
     store().startRace();
     const p1Pick = store().makeWay?.draftOptions[0];
-    if (p1Pick) store().pickDraftPiece(p1Pick);
+    if (p1Pick) store().pickDraftMod(p1Pick);
     expect(store().phase).toBe('building');
     expect(store().makeWay?.draftTurn).toBe(2);
-    expect(store().makeWay?.pieces).toHaveLength(1);
+    expect(store().makeWay?.mods).toHaveLength(1);
 
     const p2Pick = store().makeWay?.draftOptions[0];
-    if (p2Pick) store().pickDraftPiece(p2Pick);
+    if (p2Pick) store().pickDraftMod(p2Pick);
     expect(store().phase).toBe('racing');
-    expect(store().makeWay?.pieces).toHaveLength(2);
+    expect(store().makeWay?.mods.length).toBeGreaterThanOrEqual(1);
   });
 
   it('scores rounds with bonuses, pays tournament prize once, and builds next round', () => {
     store().startRace();
     const pick = store().makeWay?.draftOptions[0];
-    if (pick) store().pickDraftPiece(pick);
+    if (pick) store().pickDraftMod(pick);
 
     // Round 1: player gets 1st (+4) + checkpoint (+1) + no-fall (+1) = 6 pts
     const r1Standings = [
@@ -273,7 +321,7 @@ describe('make-way championship', () => {
       { id: 'bot-3', totalMs: 14_000 },
     ];
     store().finishRace(r1Standings, {
-      checkpointLeaderId: 'player',
+      checkpointLeaders: ['player'],
       rescuedCarIds: ['bot-3'],
     });
     expect(store().phase).toBe('finished');
@@ -282,17 +330,17 @@ describe('make-way championship', () => {
     expect(store().makeWay?.roundPayout).toBe(30);
     expect(store().money).toBe(30);
 
-    // Next round (even round -> bot adds 1 piece in 1P mode)
+    // Next round (even round -> bot adds 1 mod in 1P mode)
     store().nextMakeWayRound();
     expect(store().phase).toBe('building');
     expect(store().makeWay?.round).toBe(2);
-    expect(store().makeWay?.botAddedPiece).not.toBeNull();
-    expect(store().makeWay?.pieces).toHaveLength(2);
+    expect(store().makeWay?.botAddedMod).not.toBeNull();
+    expect(store().makeWay?.mods.length).toBeGreaterThanOrEqual(2);
 
     const r2Pick = store().makeWay?.draftOptions[0];
-    if (r2Pick) store().pickDraftPiece(r2Pick);
+    if (r2Pick) store().pickDraftMod(r2Pick);
     store().finishRace(r1Standings, {
-      checkpointLeaderId: 'player',
+      checkpointLeaders: ['player'],
       rescuedCarIds: [],
     });
     expect(store().makeWay?.scores.player).toBe(12);

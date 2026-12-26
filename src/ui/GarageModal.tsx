@@ -1,5 +1,7 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
+import { PLAYER_CAR_ID, SECOND_PLAYER_CAR_ID } from '../sim/types';
 import {
+  DEFAULT_ECONOMY,
   getUpgradeCost,
   getWealthStatus,
   type UpgradeStat,
@@ -20,28 +22,43 @@ const UPGRADE_ITEMS: readonly {
   {
     stat: 'sturdy',
     name: 'Šroubky & Drát',
-    desc: 'Auto drží pohromadě a tolik se nerozpadá',
+    desc: 'Výztuhy, nárazníky a korunka — auto se méně rozpadá',
     badge: '🔩',
   },
   {
     stat: 'spring',
     name: 'Silnější pružina',
-    desc: 'Vyšší maximálka a silnější odpich',
+    desc: 'Výfuky, cívky a boostery — vyšší maximálka a odpich',
     badge: '⚙️',
   },
   {
     stat: 'wheels',
     name: 'Nová kolečka',
-    desc: 'Lepší zatáčení a delší zrychlení',
+    desc: 'Boční lemy a zadní spoiler — lepší zatáčení a turbo',
     badge: '🛞',
   },
 ];
 
 export function GarageModal({ isOpen, onClose }: GarageModalProps) {
+  const playerCount = useGameStore((s) => s.playerCount);
   const money = useGameStore((s) => s.money);
   const upgrades = useGameStore((s) => s.upgrades);
+  const p2Money = useGameStore((s) => s.p2Money);
+  const p2Upgrades = useGameStore((s) => s.p2Upgrades);
+  const racers = useGameStore((s) => s.racers);
+  const botEconomies = useGameStore((s) => s.botEconomies);
   const buyUpgrade = useGameStore((s) => s.buyUpgrade);
   const resetProgress = useGameStore((s) => s.resetProgress);
+  const [selectedPlayer, setSelectedPlayer] = useState<1 | 2>(1);
+
+  const activePlayer: 1 | 2 = playerCount === 2 ? selectedPlayer : 1;
+  const activeMoney = activePlayer === 2 ? p2Money : money;
+  const activeUpgrades = activePlayer === 2 ? p2Upgrades : upgrades;
+
+  const p1Name = racers.find(({ id }) => id === PLAYER_CAR_ID)?.name ?? '1P';
+  const p2Name =
+    racers.find(({ id }) => id === SECOND_PLAYER_CAR_ID)?.name ?? '2P';
+  const bots = racers.filter(({ bot }) => bot !== undefined);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -60,7 +77,7 @@ export function GarageModal({ isOpen, onClose }: GarageModalProps) {
 
   if (!isOpen) return null;
 
-  const status = getWealthStatus(upgrades);
+  const status = getWealthStatus(activeUpgrades);
 
   return (
     <div
@@ -69,7 +86,7 @@ export function GarageModal({ isOpen, onClose }: GarageModalProps) {
       aria-label="Dílna"
       className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-xs"
     >
-      <div className="w-full max-w-lg rounded-2xl border border-slate-700 bg-slate-900 p-5 text-slate-100 shadow-2xl">
+      <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900 p-5 text-slate-100 shadow-2xl">
         <div className="mb-4 flex items-start justify-between gap-3">
           <div>
             <h2 className="text-xl font-bold text-white">Dílna</h2>
@@ -80,19 +97,54 @@ export function GarageModal({ isOpen, onClose }: GarageModalProps) {
           </div>
           <div className="rounded-xl border border-amber-400/40 bg-amber-500/15 px-3 py-1.5 text-right">
             <span className="block text-[10px] font-semibold tracking-wide text-amber-200 uppercase">
-              Kasa
+              {playerCount === 2 ? `Kasa · ${activePlayer}. hráč` : 'Kasa'}
             </span>
             <span className="font-sans text-lg font-black text-amber-300 tabular-nums">
-              {money} Kč
+              {activeMoney} Kč
             </span>
           </div>
         </div>
 
+        {playerCount === 2 && (
+          <div className="mb-4 grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              aria-pressed={activePlayer === 1}
+              onClick={() => setSelectedPlayer(1)}
+              className={`min-h-11 cursor-pointer rounded-xl border px-3 py-2 text-left text-xs font-bold transition-colors ${
+                activePlayer === 1
+                  ? 'border-rose-400 bg-rose-500/20 text-white'
+                  : 'border-slate-700 bg-slate-950/60 text-slate-300 hover:bg-slate-800'
+              }`}
+            >
+              <span className="block truncate">1. hráč · {p1Name}</span>
+              <span className="font-sans text-sm font-black text-amber-300 tabular-nums">
+                {money} Kč
+              </span>
+            </button>
+            <button
+              type="button"
+              aria-pressed={activePlayer === 2}
+              onClick={() => setSelectedPlayer(2)}
+              className={`min-h-11 cursor-pointer rounded-xl border px-3 py-2 text-left text-xs font-bold transition-colors ${
+                activePlayer === 2
+                  ? 'border-sky-400 bg-sky-500/20 text-white'
+                  : 'border-slate-700 bg-slate-950/60 text-slate-300 hover:bg-slate-800'
+              }`}
+            >
+              <span className="block truncate">2. hráč · {p2Name}</span>
+              <span className="font-sans text-sm font-black text-amber-300 tabular-nums">
+                {p2Money} Kč
+              </span>
+            </button>
+          </div>
+        )}
+
         <div className="flex flex-col gap-3">
           {UPGRADE_ITEMS.map(({ stat, name, desc, badge }) => {
-            const level = upgrades[stat];
+            const level = activeUpgrades[stat];
             const cost = getUpgradeCost(level);
-            const canAfford = cost !== null && money >= cost;
+            const canAfford = cost !== null && activeMoney >= cost;
             return (
               <div
                 key={stat}
@@ -124,7 +176,7 @@ export function GarageModal({ isOpen, onClose }: GarageModalProps) {
                 <button
                   type="button"
                   disabled={!canAfford}
-                  onClick={() => buyUpgrade(stat)}
+                  onClick={() => buyUpgrade(stat, activePlayer)}
                   className={`min-h-11 min-w-24 shrink-0 rounded-xl px-3 font-sans text-sm font-bold tabular-nums transition-colors ${
                     cost === null
                       ? 'bg-emerald-500/20 text-emerald-300'
@@ -139,6 +191,44 @@ export function GarageModal({ isOpen, onClose }: GarageModalProps) {
             );
           })}
         </div>
+
+        {bots.length > 0 && (
+          <div className="mt-4 rounded-xl border border-slate-700/70 bg-slate-950/40 p-3">
+            <h3 className="mb-2 text-[11px] font-bold tracking-wide text-slate-400 uppercase">
+              Soupeři (boti nakupují sami)
+            </h3>
+            <div className="flex flex-col gap-1.5">
+              {bots.map((bot) => {
+                const eco = botEconomies[bot.id] ?? DEFAULT_ECONOMY;
+                const botWealth = getWealthStatus(eco.upgrades);
+                return (
+                  <div
+                    key={bot.id}
+                    className="flex items-center justify-between gap-2 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <span className="font-bold text-slate-200">
+                        {bot.name}
+                      </span>{' '}
+                      <span className="text-slate-400">
+                        · {botWealth.title}
+                      </span>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2 font-sans tabular-nums">
+                      <span className="text-slate-300">
+                        🔩{eco.upgrades.sturdy} ⚙️{eco.upgrades.spring} 🛞
+                        {eco.upgrades.wheels}
+                      </span>
+                      <span className="font-bold text-amber-300">
+                        {eco.money} Kč
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         <div className="mt-5 flex items-center justify-between gap-3">
           <button

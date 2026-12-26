@@ -6,14 +6,54 @@ export interface UpgradeLevels {
   readonly wheels: number;
 }
 
+export interface RacerEconomy {
+  readonly money: number;
+  readonly upgrades: UpgradeLevels;
+}
+
+export type BotEconomies = Readonly<Record<string, RacerEconomy>>;
+
+export interface BotSpendResult {
+  readonly economy: RacerEconomy;
+  readonly bought: readonly UpgradeStat[];
+}
+
+export const BOT_IDS = ['bot-1', 'bot-2', 'bot-3'] as const;
+
+export const UPGRADE_STAT_LABELS: Readonly<Record<UpgradeStat, string>> = {
+  sturdy: 'Šroubky',
+  spring: 'Pružina',
+  wheels: 'Kolečka',
+};
+
 export const MAX_UPGRADE_LEVEL = 4;
 export const DEFAULT_UPGRADES: UpgradeLevels = {
   sturdy: 0,
   spring: 0,
   wheels: 0,
 };
+export const DEFAULT_ECONOMY: RacerEconomy = {
+  money: 0,
+  upgrades: DEFAULT_UPGRADES,
+};
+export const DEFAULT_BOT_ECONOMIES: BotEconomies = {
+  'bot-1': DEFAULT_ECONOMY,
+  'bot-2': DEFAULT_ECONOMY,
+  'bot-3': DEFAULT_ECONOMY,
+};
 export const UPGRADE_COSTS: readonly number[] = [60, 130, 220, 350];
 export const PRIZE_MONEY: readonly number[] = [120, 70, 35, 15];
+
+const BOT_PREFERENCES: Readonly<Record<string, readonly UpgradeStat[]>> = {
+  'bot-1': ['sturdy', 'wheels', 'spring'],
+  'bot-2': ['wheels', 'spring', 'sturdy'],
+  'bot-3': ['spring', 'sturdy', 'wheels'],
+};
+const DEFAULT_PREFERENCE: readonly UpgradeStat[] = [
+  'sturdy',
+  'spring',
+  'wheels',
+];
 
 export interface CarBuild {
   /** Base max forward speed [m/s]. */
@@ -144,4 +184,83 @@ export function sanitizeUpgrades(raw: unknown): UpgradeLevels | undefined {
     spring: clampLevel(spring),
     wheels: clampLevel(wheels),
   };
+}
+
+/** Deterministically buys affordable upgrades for a bot, keeping stat levels balanced. */
+export function spendBotMoney(
+  botId: string,
+  economy: RacerEconomy,
+  seed: number,
+): BotSpendResult {
+  let money = Math.max(0, Math.floor(economy.money));
+  const upgrades = {
+    sturdy: clampLevel(economy.upgrades.sturdy),
+    spring: clampLevel(economy.upgrades.spring),
+    wheels: clampLevel(economy.upgrades.wheels),
+  };
+  const bought: UpgradeStat[] = [];
+  const preference = BOT_PREFERENCES[botId] ?? DEFAULT_PREFERENCE;
+
+  while (true) {
+    const offset = (Math.abs(Math.floor(seed)) + bought.length) % 3;
+    let bestStat: UpgradeStat | null = null;
+    let bestLevel = Number.POSITIVE_INFINITY;
+    let bestCost = 0;
+
+    for (let i = 0; i < preference.length; i += 1) {
+      const stat = preference[(i + offset) % preference.length];
+      const level = upgrades[stat];
+      const cost = getUpgradeCost(level);
+      if (cost === null || cost > money) continue;
+      if (level < bestLevel) {
+        bestLevel = level;
+        bestStat = stat;
+        bestCost = cost;
+      }
+    }
+
+    if (bestStat === null) break;
+    money -= bestCost;
+    upgrades[bestStat] += 1;
+    bought.push(bestStat);
+  }
+
+  return {
+    economy: { money, upgrades },
+    bought,
+  };
+}
+
+export function sanitizeEconomy(raw: unknown): RacerEconomy | undefined {
+  if (typeof raw !== 'object' || raw === null) return undefined;
+  const record = raw as Record<string, unknown>;
+  const { money, upgrades } = record;
+  if (typeof money !== 'number' || !Number.isFinite(money) || money < 0) {
+    return undefined;
+  }
+  const cleanUpgrades = sanitizeUpgrades(upgrades);
+  if (cleanUpgrades === undefined) return undefined;
+  return {
+    money: Math.floor(money),
+    upgrades: cleanUpgrades,
+  };
+}
+
+export function sanitizeBotEconomies(raw: unknown): BotEconomies | undefined {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    return undefined;
+  }
+  const record = raw as Record<string, unknown>;
+  let validCount = 0;
+  const result: Record<string, RacerEconomy> = {};
+  for (const id of BOT_IDS) {
+    const clean = sanitizeEconomy(record[id]);
+    if (clean !== undefined) {
+      result[id] = clean;
+      validCount += 1;
+    } else {
+      result[id] = DEFAULT_ECONOMY;
+    }
+  }
+  return validCount > 0 ? result : undefined;
 }

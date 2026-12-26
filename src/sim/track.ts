@@ -19,6 +19,62 @@ export interface TrackCorner {
   boost?: boolean;
 }
 
+export type TrackModKind =
+  | 'turbo-strip'
+  | 'open-edge'
+  | 'chicane-blocks'
+  | 'milk-slick'
+  | 'jump-bump'
+  | 'extra-boxes'
+  | 'gold-checkpoint';
+
+export interface TrackMod {
+  readonly kind: TrackModKind;
+  /** Index into the 8 safe modification zones along the lap (0..7). */
+  readonly zoneIndex: number;
+}
+
+export type TrackObstacleKind =
+  | 'block'
+  | 'pickle-jar'
+  | 'jam-jar'
+  | 'flour-sack'
+  | 'tin-can'
+  | 'milk-crate'
+  | 'shoe-box'
+  | 'toy-tower';
+
+export interface TrackObstacle {
+  readonly distance: number;
+  readonly lateral: number;
+  readonly halfWidth: number;
+  readonly halfDepth: number;
+  readonly height: number;
+  readonly kind?: TrackObstacleKind;
+}
+
+export interface TrackObstaclePlacement {
+  readonly x: number;
+  readonly z: number;
+  readonly halfWidth: number;
+  readonly halfDepth: number;
+  readonly height: number;
+  readonly kind: TrackObstacleKind;
+}
+
+export interface SlickZone {
+  readonly distance: number;
+  readonly length: number;
+  readonly halfWidth: number;
+}
+
+export interface TrackModMarker {
+  readonly distance: number;
+  readonly length: number;
+  readonly kind: TrackModKind;
+  readonly isPreview?: boolean;
+}
+
 export interface TrackDefinition {
   id: string;
   name: string;
@@ -26,10 +82,16 @@ export interface TrackDefinition {
   note: string;
   laps: number;
   roadHalfWidth: number;
-  /** Optional dynamic room preset used instead of the fixed track map. */
-  room?: 'playroom';
   /** Height of the water that cars can fall into [m], if there is some. */
   waterY?: number;
+  /** Optional intermediate checkpoint distances from the start line [m]. */
+  checkpoints?: readonly number[];
+  /** Built-in physical obstacles placed in world coordinates. */
+  obstacles?: readonly TrackObstaclePlacement[];
+  /** Applied Make Way modifications on top of the base track. */
+  mods?: readonly TrackMod[];
+  /** Currently hovered modification shown only in the draft preview. */
+  previewMod?: TrackMod;
   /**
    * Corners in driving order. The start line is in the middle of the straight
    * that leads from the last corner back to the first one.
@@ -49,7 +111,7 @@ export interface TrackSample {
   curvature: number;
   /** False where cars have to fly to the next sample. */
   hasRoad: boolean;
-  /** False on jump gaps and open-sided bridge stretches. */
+  /** False on jump gaps and open-sided stretches without barriers. */
   hasWalls: boolean;
 }
 
@@ -79,6 +141,16 @@ export interface Track {
   samples: readonly TrackSample[];
   /** Speed-boost pads painted on the road. */
   boostPads: readonly BoostPad[];
+  /** Intermediate checkpoint distances from the start line [m]. */
+  checkpoints: readonly number[];
+  /** Physical toy-block obstacles standing on the road. */
+  obstacles: readonly TrackObstacle[];
+  /** Slippery spilled-milk zones reducing lateral grip. */
+  slicks: readonly SlickZone[];
+  /** Extra mystery-box stations spawned by Make Way mods. */
+  extraItemBoxDistances: readonly number[];
+  /** Visual markers for applied and previewed mods on TrackPlan. */
+  modMarkers: readonly TrackModMarker[];
 }
 
 export interface TrackPosition {
@@ -123,6 +195,10 @@ const ROAD_STRIPS = 10;
 const STRAIGHT_ANGLE = 1e-6;
 /** Segments checked on each side of the previous position (~8 m each way). */
 const SEARCH_WINDOW = 4;
+/** Relative lap positions of the 8 modification zones. */
+export const MOD_ZONE_FRACTIONS = [
+  0.14, 0.25, 0.36, 0.47, 0.58, 0.69, 0.8, 0.89,
+] as const;
 
 function linePiece(
   fromX: number,
@@ -410,6 +486,178 @@ function buildBoostPads(
   return pads;
 }
 
+function wrapDistance(distance: number, length: number): number {
+  return ((distance % length) + length) % length;
+}
+
+function signedLoopDelta(from: number, to: number, length: number): number {
+  const diff = wrapDistance(to - from, length);
+  return diff > length / 2 ? diff - length : diff;
+}
+
+/** Picks 8 safe, evenly spaced modification zone distances along a closed lap. */
+export function computeModZones(
+  samples: readonly TrackSample[],
+  spacing: number,
+  length: number,
+): number[] {
+  const count = samples.length;
+  const radius = Math.ceil(16 / spacing);
+  const isZoneSafe = (distance: number): boolean => {
+    if (distance < 34 || distance > length - 34) return false;
+    const center = Math.floor(distance / spacing) % count;
+    for (let offset = -radius; offset <= radius; offset += 1) {
+      const idx = (center + offset + count) % count;
+      if (!samples[idx].hasRoad) return false;
+    }
+    return true;
+  };
+
+  return MOD_ZONE_FRACTIONS.map((fraction) => {
+    const base = fraction * length;
+    if (isZoneSafe(base)) return base;
+    for (let step = 1; step <= 40; step += 1) {
+      const plus = wrapDistance(base + step * 3, length);
+      if (isZoneSafe(plus)) return plus;
+      const minus = wrapDistance(base - step * 3, length);
+      if (isZoneSafe(minus)) return minus;
+    }
+    return Math.max(36, Math.min(length - 36, base));
+  });
+}
+
+function applyModToTrack(
+  mod: TrackMod,
+  isPreview: boolean,
+  zones: readonly number[],
+  samples: TrackSample[],
+  spacing: number,
+  length: number,
+  roadHalfWidth: number,
+  boostPads: BoostPad[],
+  checkpoints: number[],
+  obstacles: TrackObstacle[],
+  slicks: SlickZone[],
+  extraItemBoxDistances: number[],
+  modMarkers: TrackModMarker[],
+): void {
+  const zoneDist = zones[mod.zoneIndex % zones.length];
+  modMarkers.push({
+    distance: zoneDist,
+    length: 24,
+    kind: mod.kind,
+    isPreview,
+  });
+
+  if (mod.kind === 'open-edge') {
+    for (let i = 0; i < samples.length; i += 1) {
+      const d = i * spacing;
+      if (d < 25 || d > length - 25) continue;
+      if (
+        samples[i].hasRoad &&
+        Math.abs(signedLoopDelta(zoneDist, d, length)) <= 16
+      ) {
+        samples[i] = { ...samples[i], hasWalls: false };
+      }
+    }
+    return;
+  }
+
+  if (mod.kind === 'jump-bump') {
+    const halfLen = 13;
+    let allRoad = true;
+    for (let i = 0; i < samples.length; i += 1) {
+      const delta = signedLoopDelta(zoneDist, i * spacing, length);
+      if (Math.abs(delta) <= halfLen && !samples[i].hasRoad) {
+        allRoad = false;
+        break;
+      }
+    }
+    if (allRoad) {
+      for (let i = 0; i < samples.length; i += 1) {
+        const delta = signedLoopDelta(zoneDist, i * spacing, length);
+        if (Math.abs(delta) >= halfLen) continue;
+        const t = (delta + halfLen) / (2 * halfLen);
+        const lift = 2.0 * 0.5 * (1 - Math.cos(2 * Math.PI * t));
+        samples[i] = { ...samples[i], y: samples[i].y + lift };
+      }
+    }
+    if (!isPreview) {
+      boostPads.push({
+        distance: wrapDistance(zoneDist - 12, length),
+        length: 10,
+        lateral: 0,
+        halfWidth: roadHalfWidth * 0.6,
+        isJumpPad: false,
+      });
+    }
+    return;
+  }
+
+  if (mod.kind === 'gold-checkpoint') {
+    if (
+      !checkpoints.some(
+        (cp) => Math.abs(signedLoopDelta(cp, zoneDist, length)) < 12,
+      )
+    ) {
+      checkpoints.push(zoneDist);
+    }
+    return;
+  }
+
+  if (isPreview) return;
+
+  if (mod.kind === 'turbo-strip') {
+    boostPads.push({
+      distance: wrapDistance(zoneDist - 8, length),
+      length: 16,
+      lateral: 0,
+      halfWidth: roadHalfWidth * 0.65,
+      isJumpPad: false,
+    });
+  } else if (mod.kind === 'chicane-blocks') {
+    const latOffset = Math.min(2.1, roadHalfWidth * 0.42);
+    const nudgeIfNear = (baseDist: number): number => {
+      let candidate = wrapDistance(baseDist, length);
+      for (let attempt = 0; attempt < 4; attempt += 1) {
+        const collides = obstacles.some(
+          (obs) =>
+            Math.abs(signedLoopDelta(obs.distance, candidate, length)) < 6,
+        );
+        if (!collides) break;
+        candidate = wrapDistance(candidate + 8, length);
+      }
+      return candidate;
+    };
+    obstacles.push(
+      {
+        distance: nudgeIfNear(zoneDist - 8),
+        lateral: -latOffset,
+        halfWidth: 1.45,
+        halfDepth: 0.9,
+        height: 1.8,
+        kind: 'block',
+      },
+      {
+        distance: nudgeIfNear(zoneDist + 8),
+        lateral: latOffset,
+        halfWidth: 1.45,
+        halfDepth: 0.9,
+        height: 1.8,
+        kind: 'block',
+      },
+    );
+  } else if (mod.kind === 'milk-slick') {
+    slicks.push({
+      distance: wrapDistance(zoneDist - 11, length),
+      length: 22,
+      halfWidth: roadHalfWidth * 0.85,
+    });
+  } else if (mod.kind === 'extra-boxes') {
+    extraItemBoxDistances.push(zoneDist);
+  }
+}
+
 export function createTrack(definition: TrackDefinition): Track {
   const pieces = buildPieces(definition);
   const length = pieces.reduce((sum, piece) => sum + piece.length, 0);
@@ -444,6 +692,90 @@ export function createTrack(definition: TrackDefinition): Track {
     samples.push({ ...plan, ...profile[i] });
   }
 
+  const boostPads = buildBoostPads(
+    samples,
+    spacing,
+    length,
+    definition.roadHalfWidth,
+    explicitBoostIndices,
+  );
+  const checkpoints = [...(definition.checkpoints ?? [])];
+  const obstacles: TrackObstacle[] = [];
+  const slicks: SlickZone[] = [];
+  const extraItemBoxDistances: number[] = [];
+  const modMarkers: TrackModMarker[] = [];
+
+  if (definition.obstacles && definition.obstacles.length > 0) {
+    const baseTrack: Track = {
+      name: definition.name,
+      laps: definition.laps,
+      roadHalfWidth: definition.roadHalfWidth,
+      waterY: definition.waterY,
+      length,
+      spacing,
+      samples,
+      boostPads,
+      checkpoints,
+      obstacles,
+      slicks,
+      extraItemBoxDistances,
+      modMarkers,
+    };
+    for (const item of definition.obstacles) {
+      const pos = locateOnTrack(baseTrack, item.x, item.z);
+      obstacles.push({
+        distance: pos.distance,
+        lateral: pos.lateral,
+        halfWidth: item.halfWidth,
+        halfDepth: item.halfDepth,
+        height: item.height,
+        kind: item.kind,
+      });
+    }
+  }
+
+  if (
+    (definition.mods && definition.mods.length > 0) ||
+    definition.previewMod
+  ) {
+    const zones = computeModZones(samples, spacing, length);
+    for (const mod of definition.mods ?? []) {
+      applyModToTrack(
+        mod,
+        false,
+        zones,
+        samples,
+        spacing,
+        length,
+        definition.roadHalfWidth,
+        boostPads,
+        checkpoints,
+        obstacles,
+        slicks,
+        extraItemBoxDistances,
+        modMarkers,
+      );
+    }
+    if (definition.previewMod) {
+      applyModToTrack(
+        definition.previewMod,
+        true,
+        zones,
+        samples,
+        spacing,
+        length,
+        definition.roadHalfWidth,
+        boostPads,
+        checkpoints,
+        obstacles,
+        slicks,
+        extraItemBoxDistances,
+        modMarkers,
+      );
+    }
+    checkpoints.sort((a, b) => a - b);
+  }
+
   return {
     name: definition.name,
     laps: definition.laps,
@@ -452,13 +784,12 @@ export function createTrack(definition: TrackDefinition): Track {
     length,
     spacing,
     samples,
-    boostPads: buildBoostPads(
-      samples,
-      spacing,
-      length,
-      definition.roadHalfWidth,
-      explicitBoostIndices,
-    ),
+    boostPads,
+    checkpoints,
+    obstacles,
+    slicks,
+    extraItemBoxDistances,
+    modMarkers,
   };
 }
 
@@ -571,8 +902,8 @@ export function buildRoadMesh(track: Track, margin: number): TriangleMesh {
 
 /**
  * Inner faces of the walls on both edges of the road, from `depth` metres under
- * it to `height` metres above. Jump gaps stay open so flying cars can clear
- * the sides and fall off.
+ * it to `height` metres above. Jump gaps and open sides stay open so flying or
+ * shoved cars can fall off.
  */
 export function buildWallMeshes(
   track: Track,

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CarVisualRig } from '../CarVisualRig';
 import { ball, crossBar } from './shapes';
+import type { UpgradeAnchors } from './upgradeVisuals';
 
 const YELLOW = new THREE.Color(0xf6c536);
 const YELLOW_SOFT = new THREE.Color(0xffe072);
@@ -26,6 +27,21 @@ export class DuckRig extends CarVisualRig {
   readonly starter: THREE.Object3D;
   readonly starterKind = 'key' as const;
   readonly gripHeight = 2.05;
+  protected override readonly upgradeAnchors: UpgradeAnchors = {
+    sideX: 0.56,
+    sideY: 0.44,
+    sideHalfZ: 0.96,
+    frontZ: -1.24,
+    frontY: 0.44,
+    wingZ: 1.12,
+    wingY: 0.54,
+    wingWidth: 1.08,
+    exhaustZ: 1.12,
+    exhaustY: 0.46,
+    exhaustX: 0.34,
+    crownY: 1.78,
+    crownZ: -0.5,
+  };
   private readonly duck: THREE.Mesh;
   private readonly leftWing: THREE.Mesh;
   private readonly rightWing: THREE.Mesh;

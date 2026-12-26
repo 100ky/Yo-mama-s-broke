@@ -11,8 +11,9 @@ import {
   WINDING_TICKS,
   type WorldSnapshot,
 } from '../sim/types';
-import { useGameStore } from '../store/gameStore';
+import { getRacerUpgrades, useGameStore } from '../store/gameStore';
 import { ChaseCamera } from './ChaseCamera';
+import type { RoomLighting } from './rooms/Room';
 import { Stage } from './Stage';
 
 const TELEMETRY_INTERVAL_MS = 100;
@@ -83,11 +84,15 @@ export class GameEngine {
   private readonly secondChase: ChaseCamera;
   /** The background has the same colour, so walls far away melt into it. */
   private readonly haze = CLEAR_HAZE.clone();
+  private readonly hemiLight: THREE.HemisphereLight;
   private readonly sunLight: THREE.DirectionalLight;
+  private readonly roomLighting: RoomLighting;
   private stage: Stage;
   private pickedTrack: TrackDefinition | null = null;
   private racers = useGameStore.getState().racers;
   private upgrades = useGameStore.getState().upgrades;
+  private p2Upgrades = useGameStore.getState().p2Upgrades;
+  private botEconomies = useGameStore.getState().botEconomies;
 
   // Pre-allocated scratch vectors to avoid per-frame GC allocations
   private readonly shadowFocus = new THREE.Vector3();
@@ -115,7 +120,7 @@ export class GameEngine {
   private reportedLaps = 0;
   private reportedSecondLaps = 0;
   private reportedFinishers = 0;
-  private checkpointLeaderId: string | null = null;
+  private checkpointLeaders: (string | null)[] = [];
   private readonly rescuedCarIds = new Set<string>();
   private prevPhase = useGameStore.getState().phase;
   private frameTimeAvgMs = 16.67;
@@ -171,10 +176,19 @@ export class GameEngine {
     this.chase = new ChaseCamera(aspect);
     this.secondChase = new ChaseCamera(aspect);
 
-    const hemiLight = new THREE.HemisphereLight(0xfff1d8, 0xc49a6c, 1.75);
-    this.scene.add(hemiLight);
+    this.hemiLight = new THREE.HemisphereLight(0xfff1d8, 0xc49a6c, 1.75);
+    this.scene.add(this.hemiLight);
 
     this.sunLight = new THREE.DirectionalLight(0xffe3b5, 2.2);
+    this.roomLighting = {
+      hemi: this.hemiLight,
+      sun: this.sunLight,
+      baseHemiIntensity: this.hemiLight.intensity,
+      baseSunIntensity: this.sunLight.intensity,
+      baseHemiSky: this.hemiLight.color.clone(),
+      baseHemiGround: this.hemiLight.groundColor.clone(),
+      baseSunColor: this.sunLight.color.clone(),
+    };
     this.sunLight.position.copy(SUN_OFFSET);
     this.sunLight.castShadow = this.shadowsEnabled;
     this.sunLight.shadow.mapSize.set(SHADOW_MAP_SIZE, SHADOW_MAP_SIZE);
@@ -226,8 +240,10 @@ export class GameEngine {
 
   /** Builds the picked track; the race on it can start a moment later. */
   private createStage(): Stage {
-    const { track, racers, upgrades } = useGameStore.getState();
-    const stage = new Stage(track, racers, upgrades);
+    const state = useGameStore.getState();
+    const { track, racers } = state;
+    const racerUpgrades = racers.map(({ id }) => getRacerUpgrades(state, id));
+    const stage = new Stage(track, racers, racerUpgrades);
     this.scene.add(stage.root);
     this.haze.color.copy(CLEAR_HAZE.color);
     this.haze.near = CLEAR_HAZE.near;
@@ -306,18 +322,28 @@ export class GameEngine {
     }
     this.frameCount += 1;
 
+    const state = useGameStore.getState();
     const {
       phase,
       raceId,
       racers,
       upgrades,
+      p2Upgrades,
+      botEconomies,
       track,
       playerCount,
       keyBindings,
       lastPickedPlayer,
-    } = useGameStore.getState();
+    } = state;
     this.inputManager.setBindings(keyBindings);
     const clampedDt = Math.min(rawDtSec, MAX_FRAME_DT);
+
+    const upgradesChanged =
+      upgrades !== this.upgrades ||
+      p2Upgrades !== this.p2Upgrades ||
+      botEconomies !== this.botEconomies;
+    const canRebuildForUpgrades =
+      phase === 'menu' || phase === 'building' || raceId !== this.raceId;
 
     if (track !== this.stage.definition) {
       // Building a stage blocks the page, so the menu shows the pick first
@@ -325,12 +351,16 @@ export class GameEngine {
       this.pickedTrack = track;
       if (!isShown) return;
       this.upgrades = upgrades;
+      this.p2Upgrades = p2Upgrades;
+      this.botEconomies = botEconomies;
       this.stage.dispose();
       this.stage = this.createStage();
       this.chase.showTrack();
       void this.stage.init();
-    } else if (upgrades !== this.upgrades) {
+    } else if (upgradesChanged && canRebuildForUpgrades) {
       this.upgrades = upgrades;
+      this.p2Upgrades = p2Upgrades;
+      this.botEconomies = botEconomies;
       this.stage.dispose();
       this.stage = this.createStage();
       void this.stage.init();
@@ -339,12 +369,18 @@ export class GameEngine {
       const nextSlotKey = racers.map(({ id }) => id).join(',');
       this.racers = racers;
       if (nextSlotKey !== this.stage.slotKey) {
+        this.upgrades = upgrades;
+        this.p2Upgrades = p2Upgrades;
+        this.botEconomies = botEconomies;
         this.stage.dispose();
         this.stage = this.createStage();
         this.chase.showToy();
         void this.stage.init();
       } else {
-        this.stage.lineUp(racers);
+        this.stage.lineUp(
+          racers,
+          racers.map(({ id }) => getRacerUpgrades(state, id)),
+        );
         this.chase.showToy();
       }
     }
@@ -363,7 +399,7 @@ export class GameEngine {
       this.reportedLaps = 0;
       this.reportedSecondLaps = 0;
       this.reportedFinishers = 0;
-      this.checkpointLeaderId = null;
+      this.checkpointLeaders = stage.track.checkpoints.map(() => null);
       this.rescuedCarIds.clear();
       this.chase.cut();
       this.secondChase.cut();
@@ -417,11 +453,13 @@ export class GameEngine {
       } else {
         this.renderer.shadowMap.needsUpdate = false;
       }
+      this.resetAtmosphere();
       stage.adaptToCamera(
         clampedDt,
         this.chase.camera.position,
         this.haze,
         CLEAR_HAZE,
+        this.roomLighting,
       );
       this.renderer.setViewport(0, bottomHeight, width, topHeight);
       this.renderer.setScissor(0, bottomHeight, width, topHeight);
@@ -449,11 +487,13 @@ export class GameEngine {
         this.renderer.shadowMap.needsUpdate = false;
       }
       // Pass dt = 0 so room animations do not advance twice per frame
+      this.resetAtmosphere();
       stage.adaptToCamera(
         0,
         this.secondChase.camera.position,
         this.haze,
         CLEAR_HAZE,
+        this.roomLighting,
       );
       this.renderer.setViewport(0, 0, width, bottomHeight);
       this.renderer.setScissor(0, 0, width, bottomHeight);
@@ -500,11 +540,13 @@ export class GameEngine {
       } else {
         this.renderer.shadowMap.needsUpdate = false;
       }
+      this.resetAtmosphere();
       stage.adaptToCamera(
         clampedDt,
         this.chase.camera.position,
         this.haze,
         CLEAR_HAZE,
+        this.roomLighting,
       );
       this.renderer.render(this.scene, this.chase.camera);
     }
@@ -611,6 +653,26 @@ export class GameEngine {
     camera.updateProjectionMatrix();
   }
 
+  private resetAtmosphere(): void {
+    const {
+      hemi,
+      sun,
+      baseHemiIntensity,
+      baseSunIntensity,
+      baseHemiSky,
+      baseHemiGround,
+      baseSunColor,
+    } = this.roomLighting;
+    this.haze.color.copy(CLEAR_HAZE.color);
+    this.haze.near = CLEAR_HAZE.near;
+    this.haze.far = CLEAR_HAZE.far;
+    hemi.intensity = baseHemiIntensity;
+    hemi.color.copy(baseHemiSky);
+    hemi.groundColor.copy(baseHemiGround);
+    sun.intensity = baseSunIntensity;
+    sun.color.copy(baseSunColor);
+  }
+
   /**
    * Points the shadow camera at the focus, moving it by whole shadow map texels.
    * Otherwise the edges of static shadows shimmer while driving.
@@ -635,13 +697,18 @@ export class GameEngine {
 
   private trackRoundBonuses(snapshot: WorldSnapshot): void {
     if (snapshot.race.countdownTicks > 0) return;
-    const halfLap = this.stage.track.length * 0.5;
+    const { checkpoints } = this.stage.track;
     for (const car of snapshot.cars) {
       if (car.isHeld) {
         this.rescuedCarIds.add(car.id);
       }
-      if (this.checkpointLeaderId === null && car.progress >= halfLap) {
-        this.checkpointLeaderId = car.id;
+      for (let c = 0; c < checkpoints.length; c += 1) {
+        if (
+          this.checkpointLeaders[c] === null &&
+          car.progress >= checkpoints[c]
+        ) {
+          this.checkpointLeaders[c] = car.id;
+        }
       }
     }
   }
@@ -676,7 +743,9 @@ export class GameEngine {
       if (finishers !== this.reportedFinishers) {
         this.reportedFinishers = finishers;
         store.finishRace(getStandings(snapshot), {
-          checkpointLeaderId: this.checkpointLeaderId,
+          checkpointLeaders: this.checkpointLeaders.filter(
+            (id): id is string => id !== null,
+          ),
           rescuedCarIds: [...this.rescuedCarIds],
         });
       }

@@ -4,7 +4,11 @@ import type { Track } from '../../sim/track';
 import type { Vec3 } from '../../sim/types';
 import type { Lookout } from '../children/Children';
 import { SceneryBatch } from '../SceneryBatch';
-import { createGinghamTexture, createLinoTexture } from '../textures';
+import {
+  createGinghamTexture,
+  createLinoTexture,
+  createPantryFloorTexture,
+} from '../textures';
 import { addSleepingCat } from './cat';
 import {
   addBooks,
@@ -17,23 +21,38 @@ import {
   place,
 } from './furniture';
 import {
+  addPantryScenery,
+  PANTRY_BULBS,
+  PANTRY_CEILING,
+  PANTRY_EAST,
+  PANTRY_WEST,
+} from './pantry';
+import {
   addBoxes,
   addFloor,
   addWall,
   CEILING,
   FLOOR_Y,
   Room,
+  type RoomLighting,
   WHITE,
 } from './Room';
 import { addSnack } from './snack';
 import { addSupports, type Surface } from './supports';
 
 const WEST = -82;
-const EAST = 118;
+const DIVIDER_WEST = 118;
+const DIVIDER_EAST = PANTRY_WEST;
+const EAST = PANTRY_EAST;
 const NORTH = -64;
 const SOUTH = 62;
 /** Painted with washable oil paint up to here. */
 const OIL_PAINT_TOP = 46;
+const DOORWAY_TOP = 52;
+const PANTRY_DOORWAYS: readonly (readonly [from: number, to: number])[] = [
+  [-11, 11],
+  [21, 43],
+];
 
 const COUNTER: Surface = { x: [WEST, -57], z: [-32, 60], y: 24 };
 const TABLE: Surface = { x: [-50, 24], z: [-20, 14], y: 24 };
@@ -60,6 +79,15 @@ const TILE = color(0xe9e4d2);
 const TILE_PRINT = color(0xd39a4a);
 const CURTAIN = color(0xd9853b);
 const PLATE = color(0xf2ebda);
+const PANTRY_WALL_LOW = color(0x7b786c);
+const PANTRY_WALL_HIGH = color(0x908c7d);
+const PANTRY_CEIL_COLOR = color(0x5a574f);
+const PANTRY_FOG_DARK = color(0x161714);
+const PANTRY_FOG_LIT = color(0x3a3224);
+const PANTRY_HEMI_SKY = color(0x6e624c);
+const PANTRY_HEMI_GROUND = color(0x302920);
+const BULB_ON = color(0xffe9a8);
+const BULB_OFF = color(0x3b352a);
 
 const LOOKOUTS: readonly Lookout[] = [
   // Behind the table, holding its edge
@@ -72,7 +100,7 @@ const LOOKOUTS: readonly Lookout[] = [
     hands: 'edge',
     edge: [24, 5],
     from: 140,
-    to: 216,
+    to: 225,
   },
   // Right next to the jump
   {
@@ -82,8 +110,8 @@ const LOOKOUTS: readonly Lookout[] = [
     posture: 'standing',
     cover: 15,
     hands: 'wave',
-    from: 172,
-    to: 262,
+    from: 175,
+    to: 275,
   },
   // On the floor under the table
   {
@@ -92,8 +120,8 @@ const LOOKOUTS: readonly Lookout[] = [
     faces: [36, 29],
     posture: 'lying',
     hands: 'chin',
-    from: 264,
-    to: 28,
+    from: 490,
+    to: 30,
   },
   // At the top of the ramp
   {
@@ -102,24 +130,43 @@ const LOOKOUTS: readonly Lookout[] = [
     faces: [-30, 34],
     posture: 'standing',
     hands: 'wave',
-    from: 300,
+    from: 515,
     to: 125,
   },
 ];
 
-/** Grandma's kitchen around SNACK_TRACK. */
+/** Grandma's kitchen and dark flickering pantry around SNACK_TRACK. */
 export class Kitchen extends Room {
   readonly lookouts = LOOKOUTS;
   private readonly prng = createPrng(14);
+  private readonly pantryLights: readonly THREE.PointLight[];
+  private readonly bulbMaterial: THREE.MeshBasicMaterial;
+  private readonly scratchColor = new THREE.Color();
+  private time = 0;
 
   constructor(track: Track) {
     super();
     const lino = new SceneryBatch();
-    addFloor(lino, [WEST, EAST], [NORTH, SOUTH], FLOOR_Y, (x, z) => [
+    addFloor(lino, [WEST, DIVIDER_EAST], [NORTH, SOUTH], FLOOR_Y, (x, z) => [
       x / 12.8,
       z / 12.8,
     ]);
     this.addMesh('room_lino', lino, this.texturedMaterial(createLinoTexture()));
+
+    const pantryFloor = new SceneryBatch();
+    addFloor(
+      pantryFloor,
+      [DIVIDER_WEST, EAST],
+      [NORTH, SOUTH],
+      FLOOR_Y,
+      (x, z) => [x / 12.8, z / 12.8],
+    );
+    this.addMesh(
+      'room_pantry_floor',
+      pantryFloor,
+      this.texturedMaterial(createPantryFloorTexture()),
+    );
+
     this.addWalls();
     this.addTablecloth();
 
@@ -134,29 +181,50 @@ export class Kitchen extends Room {
     this.addWestSide(background);
     this.addNorthSide(background);
     this.addDresser(background);
-    this.addPantry(background);
+    addPantryScenery(furniture, background, this.prng);
     place(
       background,
       createDoor(CREAM, WORKTOP),
-      EAST,
+      DIVIDER_WEST,
       FLOOR_Y,
       -38,
       -Math.PI / 2,
     );
     place(background, createRadiator(30, CREAM), 84, 4, SOUTH, Math.PI);
     this.addFurniture(furniture, background);
+
+    // Glowing bare bulbs + shadowless flickering point lights in the pantry
+    const bulbs = new SceneryBatch();
+    this.pantryLights = PANTRY_BULBS.map(([bx, by, bz]) => {
+      bulbs.addGeometry(
+        new THREE.SphereGeometry(0.95, 8, 6).translate(bx, by - 0.1, bz),
+        WHITE,
+      );
+      const light = new THREE.PointLight(0xffcb72, 0, 120, 0.5);
+      light.castShadow = false;
+      light.position.set(bx, by - 2.5, bz);
+      this.root.add(light);
+      return light;
+    });
+    this.bulbMaterial = new THREE.MeshBasicMaterial({ color: BULB_ON.clone() });
+    const bulbMesh = this.addMesh(
+      'room_pantry_bulbs',
+      bulbs,
+      this.bulbMaterial,
+    );
+    bulbMesh.receiveShadow = false;
   }
 
   private addWalls(): void {
     const walls = new SceneryBatch();
-    const corners = [
+    const kitchenCorners = [
       [WEST, SOUTH],
       [WEST, NORTH],
-      [EAST, NORTH],
-      [EAST, SOUTH],
+      [DIVIDER_WEST, NORTH],
     ] as const;
-    corners.forEach((from, i) => {
-      const to = corners[(i + 1) % corners.length];
+    for (let i = 0; i < kitchenCorners.length - 1; i += 1) {
+      const from = kitchenCorners[i];
+      const to = kitchenCorners[i + 1];
       addWall(walls, from, to, OIL_PAINT, FLOOR_Y, OIL_PAINT_TOP);
       addWall(
         walls,
@@ -167,10 +235,142 @@ export class Kitchen extends Room {
         OIL_PAINT_TOP + 0.8,
       );
       addWall(walls, from, to, WALL, OIL_PAINT_TOP + 0.8, CEILING);
-    });
+    }
+    // South kitchen wall from divider back to west
+    addWall(
+      walls,
+      [DIVIDER_WEST, SOUTH],
+      [WEST, SOUTH],
+      OIL_PAINT,
+      FLOOR_Y,
+      OIL_PAINT_TOP,
+    );
+    addWall(
+      walls,
+      [DIVIDER_WEST, SOUTH],
+      [WEST, SOUTH],
+      PAINTED_LINE,
+      OIL_PAINT_TOP,
+      OIL_PAINT_TOP + 0.8,
+    );
+    addWall(
+      walls,
+      [DIVIDER_WEST, SOUTH],
+      [WEST, SOUTH],
+      WALL,
+      OIL_PAINT_TOP + 0.8,
+      CEILING,
+    );
+
+    // Divider wall between bright kitchen and dark pantry with two wide open doorways
+    const addDividerSegment = (
+      minZ: number,
+      maxZ: number,
+      bottom = FLOOR_Y,
+    ) => {
+      addWall(
+        walls,
+        [DIVIDER_WEST, minZ],
+        [DIVIDER_WEST, maxZ],
+        OIL_PAINT,
+        bottom,
+        Math.min(OIL_PAINT_TOP, CEILING),
+      );
+      if (bottom < OIL_PAINT_TOP) {
+        addWall(
+          walls,
+          [DIVIDER_WEST, minZ],
+          [DIVIDER_WEST, maxZ],
+          PAINTED_LINE,
+          OIL_PAINT_TOP,
+          OIL_PAINT_TOP + 0.8,
+        );
+      }
+      addWall(
+        walls,
+        [DIVIDER_WEST, minZ],
+        [DIVIDER_WEST, maxZ],
+        WALL,
+        Math.max(bottom, OIL_PAINT_TOP + 0.8),
+        CEILING,
+      );
+      if (bottom < PANTRY_CEILING) {
+        addWall(
+          walls,
+          [DIVIDER_EAST, maxZ],
+          [DIVIDER_EAST, minZ],
+          PANTRY_WALL_LOW,
+          bottom,
+          Math.min(OIL_PAINT_TOP, PANTRY_CEILING),
+        );
+        addWall(
+          walls,
+          [DIVIDER_EAST, maxZ],
+          [DIVIDER_EAST, minZ],
+          PANTRY_WALL_HIGH,
+          Math.max(bottom, OIL_PAINT_TOP),
+          PANTRY_CEILING,
+        );
+      }
+    };
+    let wallFrom = NORTH;
+    for (const [from, to] of PANTRY_DOORWAYS) {
+      addDividerSegment(wallFrom, from);
+      addDividerSegment(from, to, DOORWAY_TOP);
+      // Cream wooden doorway trim kept completely outside the clear opening
+      const frame = [DIVIDER_WEST - 0.6, DIVIDER_EAST + 0.6] as const;
+      addBoxes(walls, [
+        [frame, [FLOOR_Y, DOORWAY_TOP], [from - 1.6, from], CREAM],
+        [frame, [FLOOR_Y, DOORWAY_TOP], [to, to + 1.6], CREAM],
+        [
+          frame,
+          [DOORWAY_TOP, DOORWAY_TOP + 2.0],
+          [from - 1.6, to + 1.6],
+          CREAM,
+        ],
+      ]);
+      // Threshold flush with floor
+      walls.addBox(frame, [FLOOR_Y, -0.04], [from, to], OAK);
+      wallFrom = to;
+    }
+    addDividerSegment(wallFrom, SOUTH);
+
+    // Propped-open pantry door swung into the kitchen north of the entrance
+    walls.addTurnedBox(
+      DIVIDER_WEST - 7,
+      FLOOR_Y,
+      -12.6,
+      0.12,
+      [14, DOORWAY_TOP - 1, 0.8],
+      CREAM,
+    );
+
+    // Darker outer pantry walls
+    const pantryOuter = [
+      [DIVIDER_EAST, NORTH],
+      [EAST, NORTH],
+      [EAST, SOUTH],
+      [DIVIDER_EAST, SOUTH],
+    ] as const;
+    for (let i = 0; i < pantryOuter.length - 1; i += 1) {
+      const from = pantryOuter[i];
+      const to = pantryOuter[i + 1];
+      addWall(walls, from, to, PANTRY_WALL_LOW, FLOOR_Y, OIL_PAINT_TOP);
+      addWall(walls, from, to, PANTRY_WALL_HIGH, OIL_PAINT_TOP, PANTRY_CEILING);
+    }
+    // Ceiling over the pantry so it reads as an enclosed dark room
+    walls.addQuad(
+      [
+        { x: DIVIDER_EAST, y: PANTRY_CEILING, z: NORTH },
+        { x: EAST, y: PANTRY_CEILING, z: NORTH },
+        { x: EAST, y: PANTRY_CEILING, z: SOUTH },
+        { x: DIVIDER_EAST, y: PANTRY_CEILING, z: SOUTH },
+      ],
+      PANTRY_CEIL_COLOR,
+    );
+
     addBoxes(walls, [
-      [[EAST - 0.6, EAST], [FLOOR_Y, 2.6], [NORTH, SOUTH], SKIRTING],
-      [[WEST, EAST], [FLOOR_Y, 2.6], [SOUTH - 0.6, SOUTH], SKIRTING],
+      [[WEST, DIVIDER_WEST], [FLOOR_Y, 2.6], [SOUTH - 0.6, SOUTH], SKIRTING],
     ]);
     this.addMesh(
       'room_walls',
@@ -576,39 +776,65 @@ export class Kitchen extends Room {
     place(batch, dresser, -11, FLOOR_Y, SOUTH, Math.PI);
   }
 
-  /** Shelves with preserves at the end of the room. */
-  private addPantry(batch: SceneryBatch): void {
-    const pantry = new SceneryBatch();
-    const half = 26;
-    const depth = 11;
-    for (const x of [-half, 0, half]) {
-      pantry.addBox([x - 0.6, x + 0.6], [0, 58], [0, depth], OAK);
+  override animate(
+    dt: number,
+    camera: THREE.Vector3,
+    haze: THREE.Fog,
+    clearHaze: THREE.Fog,
+    lighting?: RoomLighting,
+  ): void {
+    this.time += dt;
+    // Deterministic sputtering fluorescent/bare-bulb flicker every ~3.2 s
+    const t = this.time;
+    const cycle = t % 3.2;
+    let flicker = 0.86 + Math.sin(t * 7.3) * 0.08 + Math.sin(t * 23.1) * 0.04;
+    if (cycle > 2.45 && cycle < 2.88) {
+      const burst = Math.sin(t * 53.0) * Math.cos(t * 29.0);
+      flicker = burst > 0.15 ? 0.96 : 0.14;
+    } else if (t % 7.5 > 7.22) {
+      flicker = 0.16;
     }
-    const jam = [0x8c2436, 0xc9772a, 0x6d7a2f, 0xd9b04a, 0x5b2a45].map(color);
-    for (const y of [2, 15, 28, 41, 57]) {
-      pantry.addBox([-half, half], [y, y + 1], [0, depth], OAK);
-      if (y > 50) continue;
-      for (let x = -half + 3.2; x < half - 2; x += 4.6) {
-        if (Math.abs(x) < 2.4 || this.prng.next() < 0.15) continue;
-        const height = this.prng.range(4.6, 6.6);
-        const add = (
-          radius: number,
-          size: number,
-          at: number,
-          paint: THREE.Color,
-        ) =>
-          pantry.addGeometry(
-            new THREE.CylinderGeometry(radius, radius, size, 8).translate(
-              x,
-              y + 1 + at + size / 2,
-              depth - 4,
-            ),
-            paint,
-          );
-        add(1.9, height, 0, jam[Math.floor(this.prng.next() * jam.length)]);
-        add(1.5, 0.9, height, this.prng.next() < 0.5 ? VINYL : CREAM);
+    flicker = Math.max(0.14, Math.min(1.0, flicker));
+
+    for (let i = 0; i < this.pantryLights.length; i += 1) {
+      const phase =
+        i === 0 ? flicker : Math.max(0.14, Math.min(1, flicker * 0.92 + 0.05));
+      this.pantryLights[i].intensity = 1.2 + phase * 6.5;
+    }
+    this.bulbMaterial.color.lerpColors(BULB_OFF, BULB_ON, flicker);
+
+    const inPantry = THREE.MathUtils.smoothstep(camera.x, 114, 126);
+    if (inPantry > 0.001) {
+      this.scratchColor.lerpColors(PANTRY_FOG_DARK, PANTRY_FOG_LIT, flicker);
+      haze.color.lerpColors(clearHaze.color, this.scratchColor, inPantry);
+      haze.near = THREE.MathUtils.lerp(clearHaze.near, 10, inPantry);
+      haze.far = THREE.MathUtils.lerp(
+        clearHaze.far,
+        84 + 26 * flicker,
+        inPantry,
+      );
+      if (lighting) {
+        lighting.hemi.intensity = THREE.MathUtils.lerp(
+          lighting.baseHemiIntensity,
+          0.24 + 0.18 * flicker,
+          inPantry,
+        );
+        lighting.hemi.color.lerpColors(
+          lighting.baseHemiSky,
+          PANTRY_HEMI_SKY,
+          inPantry,
+        );
+        lighting.hemi.groundColor.lerpColors(
+          lighting.baseHemiGround,
+          PANTRY_HEMI_GROUND,
+          inPantry,
+        );
+        lighting.sun.intensity = THREE.MathUtils.lerp(
+          lighting.baseSunIntensity,
+          0.16 + 0.16 * flicker,
+          inPantry,
+        );
       }
     }
-    place(batch, pantry, EAST, FLOOR_Y, 14, -Math.PI / 2);
   }
 }

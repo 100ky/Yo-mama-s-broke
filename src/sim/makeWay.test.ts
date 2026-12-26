@@ -1,113 +1,95 @@
 import { describe, expect, it } from 'vitest';
 import { BotController } from './BotController';
 import {
-  appendMakeWayPiece,
-  buildMakeWayTrack,
-  MAX_MAKE_WAY_PIECES,
+  appendTrackMod,
+  buildModdedClassicTrack,
+  cycleModZone,
+  MAX_TRACK_MODS,
+  rollModDraftOptions,
   scoreMakeWayRound,
-  TRACK_PIECES,
-  type TrackPieceId,
+  TRACK_MODS,
 } from './makeWay';
 import { SimulationWorld } from './SimulationWorld';
-import { createTrack } from './track';
+import { createTrack, type TrackDefinition, type TrackMod } from './track';
+import { LIVING_ROOM_TRACK, TRACKS } from './tracks';
 
-function verifyTrackInvariants(pieces: readonly TrackPieceId[], round = 1) {
-  const definition = buildMakeWayTrack(pieces, round);
-  const track = createTrack(definition);
-  const { samples, spacing, roadHalfWidth } = track;
-  const gap = (i: number, j: number) =>
-    Math.hypot(samples[i].x - samples[j].x, samples[i].z - samples[j].z);
-
+function verifyModdedTrack(
+  base: TrackDefinition,
+  mods: readonly TrackMod[],
+  previewMod?: TrackMod,
+) {
+  const def = buildModdedClassicTrack(base, mods, 2, previewMod);
+  const track = createTrack(def);
+  const { samples, spacing } = track;
   for (let i = 0; i < samples.length; i += 1) {
-    const step = gap(i, (i + 1) % samples.length);
-    expect(step).toBeLessThanOrEqual(spacing + 1e-9);
-    expect(step).toBeGreaterThan(spacing * 0.97);
-    expect(
-      Math.abs(samples[(i + 1) % samples.length].y - samples[i].y) / spacing,
-    ).toBeLessThan(0.6);
+    const next = samples[(i + 1) % samples.length];
+    expect(Math.abs(next.y - samples[i].y) / spacing).toBeLessThan(0.6);
   }
-
-  for (let i = 0; i < samples.length; i += 1) {
-    for (let j = i + 1; j < samples.length; j += 1) {
-      const along = Math.min(j - i, samples.length - (j - i)) * spacing;
-      if (along < Math.PI * 2 * roadHalfWidth) continue;
-      if (Math.abs(samples[i].y - samples[j].y) > 8) continue;
-      expect(gap(i, j)).toBeGreaterThan(2 * (roadHalfWidth + 1));
-    }
-  }
-
-  const grid = samples.filter((_, i) => {
-    const distance = i * spacing;
-    return distance < 5 || distance > track.length - 20;
-  });
-  for (const { curvature, y, hasRoad, hasWalls } of grid) {
-    expect(curvature).toBe(0);
-    expect(Math.abs(y - samples[0].y)).toBeLessThan(0.5);
-    expect(hasRoad).toBe(true);
-    expect(hasWalls).toBe(true);
-  }
-
-  const jumps = definition.corners.filter(({ jump }) => jump);
-  const edges = samples.filter(
-    (sample, i) => sample.hasRoad && !samples[(i + 1) % samples.length].hasRoad,
-  );
-  expect(edges).toHaveLength(jumps.length);
-  const jumpSamples = samples.filter(({ hasRoad }) => !hasRoad).length;
-  expect(jumpSamples * spacing).toBeLessThanOrEqual(jumps.length * 20);
-
-  return { definition, track };
+  return track;
 }
 
-describe('makeWay track compiler', () => {
-  it('builds a valid starter circuit with zero pieces', () => {
-    verifyTrackInvariants([]);
-  });
-
-  it.each(TRACK_PIECES.map(({ id }) => id))(
-    'builds valid geometry for piece %s',
-    (id) => {
-      const { track } = verifyTrackInvariants([id]);
-      if (id === 'open-bridge' || id === 'sky-bend') {
+describe('makeWay classic track mods', () => {
+  it.each(TRACKS)('supports every mod on $name safely', (base) => {
+    const baseObstacleCount = createTrack(base).obstacles.length;
+    for (const [idx, { kind }] of TRACK_MODS.entries()) {
+      const mod: TrackMod = { kind, zoneIndex: idx % MAX_TRACK_MODS };
+      const track = verifyModdedTrack(base, [mod]);
+      if (kind === 'open-edge') {
         expect(track.samples.some((s) => s.hasRoad && !s.hasWalls)).toBe(true);
+      } else if (kind === 'chicane-blocks') {
+        expect(track.obstacles.length).toBe(baseObstacleCount + 2);
+      } else if (kind === 'milk-slick') {
+        expect(track.slicks.length).toBe(1);
+      } else if (kind === 'turbo-strip' || kind === 'jump-bump') {
+        expect(track.boostPads.length).toBeGreaterThanOrEqual(2);
+      } else if (kind === 'extra-boxes') {
+        expect(track.extraItemBoxDistances.length).toBe(1);
+      } else if (kind === 'gold-checkpoint') {
+        expect(track.checkpoints.length).toBeGreaterThanOrEqual(2);
       }
-      if (id === 'turbo-straight' || id === 'camel-hills') {
-        expect(track.boostPads.length).toBeGreaterThan(0);
-      }
-    },
-  );
-
-  it('combines 8 pieces without overlap or steep slopes', () => {
-    const full: TrackPieceId[] = [
-      'turbo-straight',
-      'chicane',
-      'jump-ramp',
-      'open-bridge',
-      'camel-hills',
-      'hairpin',
-      'sky-bend',
-      'turbo-straight',
-    ];
-    const { track } = verifyTrackInvariants(full, 8);
-    expect(track.samples.some((s) => s.hasRoad && !s.hasWalls)).toBe(true);
-    expect(track.samples.some((s) => !s.hasRoad)).toBe(true);
-    expect(track.boostPads.length).toBeGreaterThanOrEqual(2);
-  });
-
-  it('caps piece history at MAX_MAKE_WAY_PIECES', () => {
-    let list: readonly TrackPieceId[] = [];
-    for (let i = 0; i < MAX_MAKE_WAY_PIECES + 2; i += 1) {
-      list = appendMakeWayPiece(list, TRACK_PIECES[i % TRACK_PIECES.length].id);
     }
-    expect(list).toHaveLength(MAX_MAKE_WAY_PIECES);
-    expect(list[0]).toBe(TRACK_PIECES[2].id);
   });
 
-  it('lets bots complete a 1-lap race with jump ramp and open bridge', async () => {
+  it.each(TRACKS)('combines all 7 mods on $name cleanly', (base) => {
+    const baseObstacleCount = createTrack(base).obstacles.length;
+    const all: TrackMod[] = TRACK_MODS.map(({ kind }, zoneIndex) => ({
+      kind,
+      zoneIndex,
+    }));
+    const preview: TrackMod = { kind: 'open-edge', zoneIndex: 7 };
+    const track = verifyModdedTrack(base, all, preview);
+    expect(track.modMarkers).toHaveLength(all.length + 1);
+    expect(track.modMarkers.some((m) => m.isPreview)).toBe(true);
+    expect(track.obstacles.length).toBe(baseObstacleCount + 2);
+    expect(track.slicks.length).toBe(1);
+  });
+
+  it('replaces existing mod on the same zone and cycles free zones', () => {
+    let mods: readonly TrackMod[] = [];
+    mods = appendTrackMod(mods, { kind: 'milk-slick', zoneIndex: 2 });
+    mods = appendTrackMod(mods, { kind: 'turbo-strip', zoneIndex: 2 });
+    expect(mods).toEqual([{ kind: 'turbo-strip', zoneIndex: 2 }]);
+
+    const cycled = cycleModZone({ kind: 'open-edge', zoneIndex: 1 }, mods);
+    expect(cycled.zoneIndex).not.toBe(2);
+
+    const options = rollModDraftOptions(LIVING_ROOM_TRACK, 7, mods, 3);
+    expect(options).toHaveLength(3);
+    expect(new Set(options.map((o) => o.kind)).size).toBe(3);
+  });
+
+  it('lets bots dodge chicane blocks and finish 1 lap on modded Obývák', async () => {
+    const mods: TrackMod[] = [
+      { kind: 'turbo-strip', zoneIndex: 0 },
+      { kind: 'chicane-blocks', zoneIndex: 1 },
+      { kind: 'milk-slick', zoneIndex: 2 },
+      { kind: 'open-edge', zoneIndex: 3 },
+      { kind: 'jump-bump', zoneIndex: 4 },
+      { kind: 'extra-boxes', zoneIndex: 5 },
+      { kind: 'gold-checkpoint', zoneIndex: 6 },
+    ];
     const track = createTrack(
-      buildMakeWayTrack(
-        ['turbo-straight', 'open-bridge', 'jump-ramp', 'chicane'],
-        4,
-      ),
+      buildModdedClassicTrack(LIVING_ROOM_TRACK, mods, 7),
     );
     const ids = ['a', 'b'];
     const world = await SimulationWorld.create(track, ids, 3);
@@ -140,7 +122,7 @@ describe('makeWay track compiler', () => {
 });
 
 describe('makeWay scoring', () => {
-  it('awards place, checkpoint, and no-fall bonuses and detects winner', () => {
+  it('awards place, multiple checkpoint bonuses, and no-fall bonus', () => {
     const result = scoreMakeWayRound(
       [
         { id: 'p1', totalMs: 12000 },
@@ -148,19 +130,19 @@ describe('makeWay scoring', () => {
         { id: 'b2', totalMs: 13000 },
         { id: 'b3', totalMs: 14000 },
       ],
-      { p1: 10, b1: 8, b2: 6, b3: 4 },
-      { checkpointLeaderId: 'p1', rescuedCarIds: ['b2'] },
+      { p1: 8, b1: 8, b2: 6, b3: 4 },
+      { checkpointLeaders: ['p1', 'p1'], rescuedCarIds: ['b2'] },
       15,
     );
     expect(result.breakdown[0]).toMatchObject({
       id: 'p1',
       place: 1,
       placePoints: 4,
-      checkpointBonus: 1,
+      checkpointBonus: 2,
       noFallBonus: 1,
-      roundTotal: 6,
-      prevScore: 10,
-      newScore: 16,
+      roundTotal: 7,
+      prevScore: 8,
+      newScore: 15,
     });
     expect(result.breakdown[2].noFallBonus).toBe(0);
     expect(result.winnerId).toBe('p1');
@@ -176,10 +158,9 @@ describe('makeWay scoring', () => {
         { id: 'b3', totalMs: 14000 },
       ],
       { p1: 10, b1: 11, b2: 6, b3: 4 },
-      { checkpointLeaderId: 'p1', rescuedCarIds: ['p1'] },
+      { checkpointLeaders: ['p1'], rescuedCarIds: ['p1'] },
       15,
     );
-    // p1: 10 + 4 + 1 + 0 = 15; b1: 11 + 3 + 0 + 1 = 15
     expect(result.scores.p1).toBe(15);
     expect(result.scores.b1).toBe(15);
     expect(result.winnerId).toBeNull();

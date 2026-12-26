@@ -4,7 +4,6 @@ import type { SessionDriver } from '../session/SessionDriver';
 import type { RacerDefinition, ToyKind } from '../sim/racers';
 import { createTrack, type Track, type TrackDefinition } from '../sim/track';
 import {
-  botUpgradesForPlayer,
   buildFromUpgrades,
   DEFAULT_UPGRADES,
   type UpgradeLevels,
@@ -15,7 +14,7 @@ import { DebrisSystem } from './DebrisSystem';
 import { OverheadBadges } from './OverheadBadges';
 import { PickupsView } from './PickupsView';
 import { createRoom } from './rooms/createRoom';
-import type { Room } from './rooms/Room';
+import type { Room, RoomLighting } from './rooms/Room';
 import { TrackBuilder } from './TrackBuilder';
 import { createToyRig } from './toys/createToyRig';
 
@@ -34,6 +33,7 @@ export class Stage {
   private readonly toys = new Map<ToyKind, CarVisualRig>();
   /** One toy for every car, in the order of snapshot.cars. */
   private readonly rigs: CarVisualRig[] = [];
+  private racerUpgrades: readonly UpgradeLevels[];
   private readonly room: Room;
   private readonly trackBuilder: TrackBuilder;
   private readonly pickupsView: PickupsView;
@@ -45,13 +45,14 @@ export class Stage {
   constructor(
     definition: TrackDefinition,
     racers: readonly RacerDefinition[],
-    upgrades: UpgradeLevels = DEFAULT_UPGRADES,
+    racerUpgrades: readonly UpgradeLevels[] = racers.map(
+      () => DEFAULT_UPGRADES,
+    ),
   ) {
     this.definition = definition;
     this.track = createTrack(definition);
-    const humanBuild = buildFromUpgrades(upgrades);
-    const botBuild = buildFromUpgrades(botUpgradesForPlayer(upgrades));
-    const builds = racers.map(({ bot }) => (bot ? botBuild : humanBuild));
+    this.racerUpgrades = racerUpgrades;
+    const builds = racerUpgrades.map(buildFromUpgrades);
     this.session = new LocalSession(this.track, racers, 1, builds);
     this.playerIndices = racers.flatMap(({ bot }, i) => (bot ? [] : [i]));
     this.playerIndex = this.playerIndices[0];
@@ -100,10 +101,19 @@ export class Stage {
   }
 
   /** The same toys go to other cars after the player has picked one. */
-  lineUp(racers: readonly RacerDefinition[]): void {
+  lineUp(
+    racers: readonly RacerDefinition[],
+    racerUpgrades?: readonly UpgradeLevels[],
+  ): void {
+    if (racerUpgrades !== undefined) {
+      this.racerUpgrades = racerUpgrades;
+    }
     racers.forEach(({ toy }, i) => {
       const rig = this.toys.get(toy);
-      if (rig) this.rigs[i] = rig;
+      if (rig) {
+        this.rigs[i] = rig;
+        rig.applyUpgrades(this.racerUpgrades[i] ?? DEFAULT_UPGRADES);
+      }
     });
   }
 
@@ -175,8 +185,9 @@ export class Stage {
     camera: THREE.Vector3,
     haze: THREE.Fog,
     clearHaze: THREE.Fog,
+    lighting?: RoomLighting,
   ): void {
-    this.room.animate(dt, camera, haze, clearHaze);
+    this.room.animate(dt, camera, haze, clearHaze, lighting);
     // Rivals that would hide the player's toy become see-through
     for (const rig of this.rigs) {
       rig.fadeNear(camera);

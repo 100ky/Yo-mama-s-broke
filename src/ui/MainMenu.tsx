@@ -4,11 +4,10 @@ import {
   type ReactNode,
   type SubmitEvent,
   useEffect,
-  useMemo,
   useRef,
   useState,
 } from 'react';
-import { buildMakeWayTrack, TARGET_SCORE_OPTIONS } from '../sim/makeWay';
+import { TARGET_SCORE_OPTIONS } from '../sim/makeWay';
 import { TOYS, type ToyKind } from '../sim/racers';
 import { TRACKS } from '../sim/tracks';
 import { getWealthStatus } from '../sim/upgrades';
@@ -57,6 +56,7 @@ export function MainMenu({ onStart }: MainMenuProps) {
   const bestLapsMs = useGameStore((s) => s.bestLapsMs);
   const keyBindings = useGameStore((s) => s.keyBindings);
   const money = useGameStore((s) => s.money);
+  const p2Money = useGameStore((s) => s.p2Money);
   const upgrades = useGameStore((s) => s.upgrades);
   const setPlayerCount = useGameStore((s) => s.setPlayerCount);
   const setGameMode = useGameStore((s) => s.setGameMode);
@@ -64,7 +64,6 @@ export function MainMenu({ onStart }: MainMenuProps) {
   const pickToy = useGameStore((s) => s.pickToy);
   const pickSecondToy = useGameStore((s) => s.pickSecondToy);
   const pickTrack = useGameStore((s) => s.pickTrack);
-  const starterMakeWayTrack = useMemo(() => buildMakeWayTrack([], 1), []);
   const formRef = useRef<HTMLFormElement | null>(null);
   const [isKeysOpen, setIsKeysOpen] = useState(false);
   const [isGarageOpen, setIsGarageOpen] = useState(false);
@@ -187,7 +186,11 @@ export function MainMenu({ onStart }: MainMenuProps) {
                 onClick={() => setIsGarageOpen(true)}
                 className="flex shrink-0 cursor-pointer items-center gap-[0.45em] rounded-[0.5em] border-[0.16em] border-ink bg-white px-[0.75em] py-[0.3em] font-sans text-[1em] font-bold whitespace-nowrap text-ink shadow-sm hover:bg-ink-pale/50"
               >
-                <span className="tabular-nums">{money} Kč</span>
+                <span className="tabular-nums">
+                  {playerCount === 2
+                    ? `1P ${money} · 2P ${p2Money} Kč`
+                    : `${money} Kč`}
+                </span>
                 <span className="rounded-[0.3em] bg-ink px-[0.45em] py-[0.12em] text-[0.88em] text-sun">
                   Dílna
                 </span>
@@ -233,7 +236,7 @@ export function MainMenu({ onStart }: MainMenuProps) {
           })}
         </fieldset>
 
-        <div className="flex shrink-0 items-center justify-center gap-[0.6em]">
+        <div className="flex shrink-0 flex-wrap items-center justify-center gap-[0.6em]">
           <div className="flex overflow-hidden rounded-[0.45em] border-[0.16em] border-ink bg-white font-sans text-[1em] font-bold">
             <button
               type="button"
@@ -257,62 +260,52 @@ export function MainMenu({ onStart }: MainMenuProps) {
                   : 'text-ink hover:bg-ink-pale/50'
               }`}
             >
-              Stavba dráhy
+              Úprava tratě (Make Way)
             </button>
           </div>
+
+          {gameMode === 'make-way' && (
+            <div className="flex items-center gap-[0.35em] font-sans text-[0.95em] font-bold">
+              <span className="text-ink">Cíl:</span>
+              {TARGET_SCORE_OPTIONS.map((score) => (
+                <button
+                  key={score}
+                  type="button"
+                  aria-pressed={makeWayTargetScore === score}
+                  onClick={() => setMakeWayTargetScore(score)}
+                  className={`cursor-pointer rounded-[0.4em] border-[0.14em] border-ink px-[0.65em] py-[0.2em] ${
+                    makeWayTargetScore === score
+                      ? 'bg-ink text-sun'
+                      : 'bg-white text-ink hover:bg-ink-pale/50'
+                  }`}
+                >
+                  {score} b.
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
-        {gameMode === 'classic' ? (
-          <fieldset className="grid max-h-[15.5em] min-h-0 flex-11 grid-cols-3 gap-[0.9em]">
-            <legend className="sr-only">Trať</legend>
-            {TRACKS.map((track) => (
-              <Offer
-                key={track.id}
-                group="track"
-                name={track.name}
-                note={track.note}
-                recordMs={bestLapsMs[track.id]}
-                isPicked={track === classicTrack}
-                onPick={() => pickTrack(track)}
-              >
-                <TrackPlan track={track} />
-              </Offer>
-            ))}
-          </fieldset>
-        ) : (
-          <div className="halftone relative flex max-h-[15.5em] min-h-0 flex-11 items-center gap-[1.2em] rounded-[0.4em] bg-white px-[1.2em] py-[0.9em]">
-            <div className="relative h-full w-[42%] shrink-0">
-              <TrackPlan track={starterMakeWayTrack} />
-            </div>
-            <div className="relative flex min-w-0 flex-1 flex-col items-start gap-[0.55em]">
-              <p className="font-toy text-[2em] leading-none text-ink">
-                Postav si trať
-              </p>
-              <p className="font-sans text-[1em] leading-snug font-medium text-ink-light">
-                +1 díl každé kolo · body za pořadí (4/3/2/1), půlku tratě (+1) a
-                jízdu bez pádu (+1)
-              </p>
-              <div className="flex flex-wrap items-center gap-[0.45em] font-sans text-[1em] font-bold">
-                <span className="text-ink">Cíl:</span>
-                {TARGET_SCORE_OPTIONS.map((score) => (
-                  <button
-                    key={score}
-                    type="button"
-                    aria-pressed={makeWayTargetScore === score}
-                    onClick={() => setMakeWayTargetScore(score)}
-                    className={`cursor-pointer rounded-[0.4em] border-[0.14em] border-ink px-[0.75em] py-[0.2em] ${
-                      makeWayTargetScore === score
-                        ? 'bg-ink text-sun'
-                        : 'bg-white text-ink hover:bg-ink-pale/50'
-                    }`}
-                  >
-                    {score} b.
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-        )}
+        <fieldset className="grid max-h-[15.5em] min-h-0 flex-11 grid-cols-3 gap-[0.9em]">
+          <legend className="sr-only">Trať</legend>
+          {TRACKS.map((track) => (
+            <Offer
+              key={track.id}
+              group="track"
+              name={track.name}
+              note={
+                gameMode === 'make-way'
+                  ? 'Vyber a každé kolo ji upravuj!'
+                  : track.note
+              }
+              recordMs={bestLapsMs[track.id]}
+              isPicked={track === classicTrack}
+              onPick={() => pickTrack(track)}
+            >
+              <TrackPlan track={track} />
+            </Offer>
+          ))}
+        </fieldset>
 
         <div className="flex shrink-0 items-stretch gap-[0.9em]">
           <div className="flex shrink-0 flex-col justify-between gap-[0.45em] pointer-coarse:hidden">

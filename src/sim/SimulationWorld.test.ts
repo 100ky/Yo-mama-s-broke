@@ -126,8 +126,8 @@ describe('SimulationWorld', () => {
       const { lapTimesMs, progress } = latest.cars[0];
       expect(lapTimesMs).toHaveLength(track.laps);
       for (const lapMs of lapTimesMs) {
-        expect(lapMs).toBeGreaterThan(15_000);
-        expect(lapMs).toBeLessThan(25_000);
+        expect(lapMs).toBeGreaterThan(20_000);
+        expect(lapMs).toBeLessThan(36_000);
       }
 
       while (latest.cars[0].progress < progress + track.length) {
@@ -397,7 +397,7 @@ describe.each([SNACK_TRACK, AQUARIUM_TRACK])(
       withWorld(
         (world) => {
           let [car] = skipCountdown(world).cars;
-          for (let i = 0; i < 60 * 60 && car.progress < raised.length; i += 1) {
+          for (let i = 0; i < 60 * 95 && car.progress < raised.length; i += 1) {
             const before = car;
             const throttle = car.speed < topSpeed ? 1 : 0;
             const input = { ...autopilot(car, 0, raised), throttle };

@@ -3,7 +3,12 @@ import {
   sanitizeKeyBindings,
 } from '../input/keyBindings';
 import { LIVING_ROOM_TRACK } from '../sim/tracks';
-import { sanitizeUpgrades, type UpgradeLevels } from '../sim/upgrades';
+import {
+  type BotEconomies,
+  sanitizeBotEconomies,
+  sanitizeUpgrades,
+  type UpgradeLevels,
+} from '../sim/upgrades';
 
 const SAVE_KEY = 'yo-mamas-broke-save-v1';
 
@@ -20,6 +25,9 @@ export interface SaveData {
   keyBindings?: PlayerKeyBindings;
   money?: number;
   upgrades?: UpgradeLevels;
+  p2Money?: number;
+  p2Upgrades?: UpgradeLevels;
+  botEconomies?: BotEconomies;
 }
 
 /** Anything can be missing or damaged. */
@@ -36,6 +44,9 @@ interface StoredSave {
   keyBindings?: unknown;
   money?: unknown;
   upgrades?: unknown;
+  p2Money?: unknown;
+  p2Upgrades?: unknown;
+  botEconomies?: unknown;
 }
 
 const asText = (value: unknown) =>
@@ -54,6 +65,9 @@ function readSave(json: string): SaveData | null {
     keyBindings,
     money,
     upgrades,
+    p2Money,
+    p2Upgrades,
+    botEconomies,
   }: StoredSave = JSON.parse(json);
   if (version !== 1 && version !== 2) return null;
 
@@ -79,6 +93,13 @@ function readSave(json: string): SaveData | null {
   }
   const savedUpgrades = sanitizeUpgrades(upgrades);
   if (savedUpgrades !== undefined) save.upgrades = savedUpgrades;
+  if (typeof p2Money === 'number' && Number.isFinite(p2Money) && p2Money >= 0) {
+    save.p2Money = Math.floor(p2Money);
+  }
+  const savedP2Upgrades = sanitizeUpgrades(p2Upgrades);
+  if (savedP2Upgrades !== undefined) save.p2Upgrades = savedP2Upgrades;
+  const savedBotEconomies = sanitizeBotEconomies(botEconomies);
+  if (savedBotEconomies !== undefined) save.botEconomies = savedBotEconomies;
   return save;
 }
 

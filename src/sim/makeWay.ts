@@ -1,81 +1,79 @@
 import { createPrng } from './prng';
 import type { Standing } from './standings';
-import type { TrackCorner, TrackDefinition } from './track';
+import {
+  computeModZones,
+  createTrack,
+  MOD_ZONE_FRACTIONS,
+  type TrackDefinition,
+  type TrackMod,
+  type TrackModKind,
+} from './track';
 
-export type TrackPieceId =
-  | 'turbo-straight'
-  | 'chicane'
-  | 'jump-ramp'
-  | 'open-bridge'
-  | 'camel-hills'
-  | 'hairpin'
-  | 'sky-bend';
-
-export interface TrackPieceMeta {
-  readonly id: TrackPieceId;
+export interface TrackModMeta {
+  readonly kind: TrackModKind;
   readonly name: string;
   readonly note: string;
   readonly tag: string;
-  readonly length: number;
+  readonly icon: string;
 }
 
-export const TRACK_PIECES: readonly TrackPieceMeta[] = [
+export const TRACK_MODS: readonly TrackModMeta[] = [
   {
-    id: 'turbo-straight',
-    name: 'Turbo rovinka',
-    note: 'Dlouhá rovinka se zrychlovacím pruhem',
+    kind: 'turbo-strip',
+    name: 'Turbo pás',
+    note: 'Přidá dlouhý zrychlovací pruh přes celý úsek',
     tag: 'Rychlost',
-    length: 44,
+    icon: '⚡',
   },
   {
-    id: 'chicane',
-    name: 'Šikana',
-    note: 'Rychlé esíčko pro odvážné drifty',
-    tag: 'Zatáčky',
-    length: 52,
-  },
-  {
-    id: 'jump-ramp',
-    name: 'Skokánek',
-    note: 'Rozjezd, skok přes propast a tvrdý dopad',
-    tag: 'Skok',
-    length: 66,
-  },
-  {
-    id: 'open-bridge',
-    name: 'Mostík bez svodidel',
-    note: 'Vyvýšený most bez zábradlí — shoď soupeře!',
+    kind: 'open-edge',
+    name: 'Strhnout svodidla',
+    note: 'Sundá kostky po stranách — můžeš shodit soupeře!',
     tag: 'Nebezpečí',
-    length: 68,
+    icon: '🚧',
   },
   {
-    id: 'camel-hills',
-    name: 'Velbloudí vlny',
-    note: 'Dva prudké hupy s turbem na vrcholu',
-    tag: 'Vlny',
-    length: 72,
+    kind: 'chicane-blocks',
+    name: 'Zátaras z kostek',
+    note: 'Dvě kostky na střídačku vytvoří úzkou šikanu',
+    tag: 'Překážka',
+    icon: '🧱',
   },
   {
-    id: 'hairpin',
-    name: 'Vlasenka',
-    note: 'Hluboká smyčka ideální pro předjíždění',
-    tag: 'Drift',
-    length: 56,
+    kind: 'milk-slick',
+    name: 'Rozlité mléko',
+    note: 'Kluzká louže, na které auta lítají do smyku',
+    tag: 'Smyk',
+    icon: '🥛',
   },
   {
-    id: 'sky-bend',
-    name: 'Vyvýšená zatáčka',
-    note: 'Zatáčka vysoko na kostkách bez zábradlí',
-    tag: 'Riziko',
-    length: 72,
+    kind: 'jump-bump',
+    name: 'Skokanský hup',
+    note: 'Zvedne vozovku do vlny s boostem na nájezdu',
+    tag: 'Skok',
+    icon: '〰️',
+  },
+  {
+    kind: 'extra-boxes',
+    name: 'Krabičková smršť',
+    note: 'Postaví další řadu `?` krabiček se zbraněmi',
+    tag: 'Zbraně',
+    icon: '❓',
+  },
+  {
+    kind: 'gold-checkpoint',
+    name: 'Zlatý checkpoint',
+    note: 'Přidá bodovaný průjezd (+1 bod pro prvního)',
+    tag: 'Body',
+    icon: '🚩',
   },
 ];
 
-const PIECE_META_MAP = new Map<TrackPieceId, TrackPieceMeta>(
-  TRACK_PIECES.map((meta) => [meta.id, meta]),
+const MOD_META_MAP = new Map<TrackModKind, TrackModMeta>(
+  TRACK_MODS.map((meta) => [meta.kind, meta]),
 );
 
-export const MAX_MAKE_WAY_PIECES = 8;
+export const MAX_TRACK_MODS = MOD_ZONE_FRACTIONS.length;
 export const TARGET_SCORE_OPTIONS = [10, 15, 20] as const;
 export type TargetScore = (typeof TARGET_SCORE_OPTIONS)[number];
 export const DEFAULT_TARGET_SCORE: TargetScore = 15;
@@ -86,192 +84,137 @@ export const NO_FALL_BONUS_POINTS = 1;
 export const ROUND_PRIZE_MONEY = [30, 20, 10, 5] as const;
 export const TOURNAMENT_PRIZE_MONEY = [150, 90, 45, 20] as const;
 
-const ROAD_HALF_WIDTH = 5;
-const START_STRAIGHT = 52;
-const HALF_CORRIDOR_Z = 28;
-const TURN_RADIUS = 18;
-const END_MARGIN = 22;
-
-export function getTrackPieceMeta(id: TrackPieceId): TrackPieceMeta {
-  return PIECE_META_MAP.get(id) ?? TRACK_PIECES[0];
+export function getTrackModMeta(kind: TrackModKind): TrackModMeta {
+  return MOD_META_MAP.get(kind) ?? TRACK_MODS[0];
 }
 
-function buildPieceCorners(
-  id: TrackPieceId,
-  originX: number,
-  originZ: number,
-  dirX: 1 | -1,
-  outZ: 1 | -1,
-): TrackCorner[] {
-  const pt = (
-    along: number,
-    out: number,
-    extra: Partial<TrackCorner> = {},
-  ): TrackCorner => ({
-    x: originX + dirX * along,
-    z: originZ + outZ * out,
-    ...extra,
-  });
-
-  switch (id) {
-    case 'turbo-straight':
-      return [pt(10, 0, { y: 0, boost: true }), pt(34, 0, { y: 0 })];
-    case 'chicane':
-      return [
-        pt(12, 0, { radius: 9, y: 0 }),
-        pt(12, 22, { radius: 9, y: 0 }),
-        pt(40, 22, { radius: 9, y: 0 }),
-        pt(40, 0, { radius: 9, y: 0 }),
-      ];
-    case 'jump-ramp':
-      return [
-        pt(2, 0, { y: 0 }),
-        pt(30, 0, { y: 8.5, jump: true }),
-        pt(44, 0, { y: 5.0 }),
-        pt(64, 0, { y: 0 }),
-      ];
-    case 'open-bridge':
-      return [
-        pt(2, 0, { y: 0 }),
-        pt(24, 0, { y: 6.5, openSides: true }),
-        pt(46, 0, { y: 6.5 }),
-        pt(66, 0, { y: 0 }),
-      ];
-    case 'camel-hills':
-      return [
-        pt(2, 0, { y: 0 }),
-        pt(20, 0, { y: 5.5, boost: true }),
-        pt(36, 0, { y: 1.0 }),
-        pt(52, 0, { y: 5.5 }),
-        pt(70, 0, { y: 0 }),
-      ];
-    case 'hairpin':
-      return [
-        pt(12, 0, { radius: 9, y: 0 }),
-        pt(12, 34, { radius: 11, y: 0 }),
-        pt(44, 34, { radius: 11, y: 0 }),
-        pt(44, 0, { radius: 9, y: 0 }),
-      ];
-    case 'sky-bend':
-      return [
-        pt(2, 0, { y: 0 }),
-        pt(20, 0, { radius: 9, y: 4.5 }),
-        pt(20, 26, { radius: 10, y: 7.0, openSides: true }),
-        pt(52, 26, { radius: 10, y: 7.0 }),
-        pt(52, 0, { radius: 9, y: 4.5 }),
-        pt(70, 0, { y: 0 }),
-      ];
+export function getFreeZones(mods: readonly TrackMod[]): number[] {
+  const used = new Set(mods.map((m) => m.zoneIndex));
+  const free: number[] = [];
+  for (let i = 0; i < MAX_TRACK_MODS; i += 1) {
+    if (!used.has(i)) free.push(i);
   }
+  return free;
 }
 
-/**
- * Compiles modular Make Way pieces into a valid dual-corridor closed circuit.
- * Even pieces sit on the north corridor (+X), odd pieces on the south (-X)
- * behind the flat start straight.
- */
-export function buildMakeWayTrack(
-  pieces: readonly TrackPieceId[],
+/** Keeps at most one mod per zone and caps the total at MAX_TRACK_MODS. */
+export function appendTrackMod(
+  mods: readonly TrackMod[],
+  next: TrackMod,
+): readonly TrackMod[] {
+  const filtered = mods.filter((m) => m.zoneIndex !== next.zoneIndex);
+  const combined = [...filtered, next];
+  if (combined.length <= MAX_TRACK_MODS) return combined;
+  return combined.slice(combined.length - MAX_TRACK_MODS);
+}
+
+/** Builds a 1-lap Make Way round on top of one of the 3 Classic tracks. */
+export function buildModdedClassicTrack(
+  base: TrackDefinition,
+  mods: readonly TrackMod[],
   round = 1,
+  previewMod?: TrackMod,
 ): TrackDefinition {
-  const topPieces: TrackPieceId[] = [];
-  const bottomPieces: TrackPieceId[] = [];
-  pieces.forEach((piece, index) => {
-    if (index % 2 === 0) topPieces.push(piece);
-    else bottomPieces.push(piece);
-  });
-
-  const sumLength = (list: readonly TrackPieceId[]) =>
-    list.reduce((total, id) => total + getTrackPieceMeta(id).length, 0);
-
-  const innerSpan = Math.max(
-    sumLength(topPieces),
-    START_STRAIGHT + sumLength(bottomPieces),
-    64,
-  );
-  const eastInnerX = innerSpan / 2;
-  const westInnerX = -innerSpan / 2;
-  const eastX = eastInnerX + END_MARGIN;
-  const westX = westInnerX - END_MARGIN;
-
-  const corners: TrackCorner[] = [
-    // End of the flat start straight; edge 0 from the east-bottom corner holds the grid
-    { x: eastInnerX - START_STRAIGHT, z: HALF_CORRIDOR_Z, y: 0 },
-  ];
-
-  // Bottom corridor marches west from the end of the start straight
-  let cursorX = eastInnerX - START_STRAIGHT;
-  for (const id of bottomPieces) {
-    corners.push(...buildPieceCorners(id, cursorX, HALF_CORRIDOR_Z, -1, 1));
-    cursorX -= getTrackPieceMeta(id).length;
-  }
-
-  // West U-turn
-  corners.push(
-    { x: westX, z: HALF_CORRIDOR_Z, radius: TURN_RADIUS, y: 0 },
-    { x: westX, z: -HALF_CORRIDOR_Z, radius: TURN_RADIUS, y: 0 },
-  );
-
-  // Top corridor marches east back toward the finish U-turn
-  cursorX = westInnerX;
-  for (const id of topPieces) {
-    corners.push(...buildPieceCorners(id, cursorX, -HALF_CORRIDOR_Z, 1, -1));
-    cursorX += getTrackPieceMeta(id).length;
-  }
-
-  // East U-turn leading onto the start straight
-  corners.push(
-    { x: eastX, z: -HALF_CORRIDOR_Z, radius: TURN_RADIUS, y: 0 },
-    { x: eastX, z: HALF_CORRIDOR_Z, radius: TURN_RADIUS, y: 0 },
-  );
-
+  const baseLength = createTrack(base).length;
   return {
-    id: `make-way-r${round}-${pieces.length}`,
-    name: `Stavba · kolo ${round}`,
-    note: 'Vlastní trať z kostek',
+    ...base,
+    name: `${base.name} · kolo ${round}`,
     laps: 1,
-    roadHalfWidth: ROAD_HALF_WIDTH,
-    room: 'playroom',
-    corners,
+    checkpoints: [Math.round(baseLength * 0.5)],
+    mods,
+    previewMod,
   };
 }
 
-export function appendMakeWayPiece(
-  pieces: readonly TrackPieceId[],
-  next: TrackPieceId,
-): readonly TrackPieceId[] {
-  const combined = [...pieces, next];
-  if (combined.length <= MAX_MAKE_WAY_PIECES) return combined;
-  return combined.slice(combined.length - MAX_MAKE_WAY_PIECES);
-}
-
-export function rollDraftOptions(
+/** Picks a suitable free zone on the classic track for the given upgrade kind. */
+export function pickSmartZone(
+  base: TrackDefinition,
+  kind: TrackModKind,
+  freeZones: readonly number[],
   seed: number,
-  recent: readonly TrackPieceId[] = [],
-  count = 3,
-): readonly TrackPieceId[] {
+): number {
   const prng = createPrng(seed);
-  const last = recent.at(-1);
-  const pool = TRACK_PIECES.map(({ id }) => id);
-  // Put the very last placed piece last so options stay varied
-  const weighted = pool
-    .map((id) => ({
-      id,
-      weight: prng.next() + (id === last ? 0.65 : 0),
-    }))
-    .sort((a, b) => a.weight - b.weight)
-    .map(({ id }) => id);
-  return weighted.slice(0, Math.min(count, weighted.length));
+  if (freeZones.length === 0) {
+    return Math.floor(prng.next() * MAX_TRACK_MODS);
+  }
+  const track = createTrack(base);
+  const zones = computeModZones(track.samples, track.spacing, track.length);
+  const scoreZone = (zoneIdx: number): number => {
+    const dist = zones[zoneIdx % zones.length];
+    const sample =
+      track.samples[Math.floor(dist / track.spacing) % track.samples.length];
+    const isCurvy = Math.abs(sample.curvature) > 0.025;
+    const isHigh = sample.y > 4;
+    let pref = 0;
+    if (kind === 'open-edge') {
+      pref = (isHigh ? 2 : 0) + (isCurvy ? 1.5 : 0);
+    } else if (kind === 'milk-slick') {
+      pref = isCurvy ? 2.5 : 0;
+    } else if (kind === 'chicane-blocks' || kind === 'turbo-strip') {
+      pref = isCurvy ? 0 : 2.5;
+    } else if (kind === 'jump-bump') {
+      pref = isCurvy ? 0 : 2;
+    }
+    return pref + prng.next();
+  };
+
+  let best = freeZones[0];
+  let bestScore = Number.NEGATIVE_INFINITY;
+  for (const zone of freeZones) {
+    const score = scoreZone(zone);
+    if (score > bestScore) {
+      bestScore = score;
+      best = zone;
+    }
+  }
+  return best;
 }
 
-export function pickBotPiece(
+/** Cycles a mod to the next available zone on the classic track. */
+export function cycleModZone(
+  mod: TrackMod,
+  existingMods: readonly TrackMod[],
+): TrackMod {
+  const free = getFreeZones(existingMods);
+  const candidates = free.length > 0 ? free : [0, 1, 2, 3, 4, 5, 6, 7];
+  const currentPos = candidates.indexOf(mod.zoneIndex);
+  const nextZone = candidates[(currentPos + 1) % candidates.length];
+  return { ...mod, zoneIndex: nextZone };
+}
+
+export function rollModDraftOptions(
+  base: TrackDefinition,
   seed: number,
-  recent: readonly TrackPieceId[] = [],
-): TrackPieceId {
-  return rollDraftOptions(seed, recent, 1)[0];
+  existingMods: readonly TrackMod[],
+  count = 3,
+): readonly TrackMod[] {
+  const prng = createPrng(seed);
+  const free = getFreeZones(existingMods);
+  const usedKinds = new Set(existingMods.slice(-2).map((m) => m.kind));
+  const weighted = TRACK_MODS.map(({ kind }) => ({
+    kind,
+    weight: prng.next() + (usedKinds.has(kind) ? 0.45 : 0),
+  }))
+    .sort((a, b) => a.weight - b.weight)
+    .slice(0, Math.min(count, TRACK_MODS.length));
+
+  return weighted.map(({ kind }, idx) => {
+    const pool = free.length > 0 ? free : [0, 1, 2, 3, 4, 5, 6, 7];
+    const zoneIndex = pickSmartZone(base, kind, pool, seed * 19 + idx * 31 + 5);
+    return { kind, zoneIndex };
+  });
+}
+
+export function pickBotMod(
+  base: TrackDefinition,
+  seed: number,
+  existingMods: readonly TrackMod[],
+): TrackMod | null {
+  return rollModDraftOptions(base, seed, existingMods, 1)[0] ?? null;
 }
 
 export interface RoundBonuses {
-  readonly checkpointLeaderId: string | null;
+  readonly checkpointLeaders: readonly string[];
   readonly rescuedCarIds: readonly string[];
 }
 
@@ -306,7 +249,8 @@ export function scoreMakeWayRound(
     const place = index + 1;
     const placePoints = ROUND_PLACE_POINTS[index] ?? 1;
     const checkpointBonus =
-      bonuses.checkpointLeaderId === id ? CHECKPOINT_BONUS_POINTS : 0;
+      bonuses.checkpointLeaders.filter((leader) => leader === id).length *
+      CHECKPOINT_BONUS_POINTS;
     const noFallBonus = rescued.has(id) ? 0 : NO_FALL_BONUS_POINTS;
     const roundTotal = placePoints + checkpointBonus + noFallBonus;
     const prevScore = prevScores[id] ?? 0;

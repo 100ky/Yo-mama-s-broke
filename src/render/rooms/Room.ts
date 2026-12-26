@@ -73,6 +73,16 @@ export function addWall(
   );
 }
 
+export interface RoomLighting {
+  readonly hemi: THREE.HemisphereLight;
+  readonly sun: THREE.DirectionalLight;
+  readonly baseHemiIntensity: number;
+  readonly baseSunIntensity: number;
+  readonly baseHemiSky: THREE.Color;
+  readonly baseHemiGround: THREE.Color;
+  readonly baseSunColor: THREE.Color;
+}
+
 /** Surroundings of one track. */
 export abstract class Room {
   /** Where children turn up to watch the race. */
@@ -147,6 +157,7 @@ export abstract class Room {
     _camera: THREE.Vector3,
     _haze: THREE.Fog,
     _clearHaze: THREE.Fog,
+    _lighting?: RoomLighting,
   ): void {}
 
   dispose(): void {

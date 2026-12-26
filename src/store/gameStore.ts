@@ -7,18 +7,17 @@ import {
   type PlayerKeyBindings,
 } from '../input/keyBindings';
 import {
-  appendMakeWayPiece,
-  buildMakeWayTrack,
+  appendTrackMod,
+  buildModdedClassicTrack,
   DEFAULT_TARGET_SCORE,
   getRoundPrizeForPlace,
   getTournamentPrizeForPlace,
-  pickBotPiece,
+  pickBotMod,
   type RoundBonuses,
   type RoundScoreEntry,
-  rollDraftOptions,
+  rollModDraftOptions,
   scoreMakeWayRound,
   type TargetScore,
-  type TrackPieceId,
 } from '../sim/makeWay';
 import {
   lineUpRacers,
@@ -27,7 +26,7 @@ import {
   type ToyKind,
 } from '../sim/racers';
 import type { Standing } from '../sim/standings';
-import type { TrackDefinition } from '../sim/track';
+import type { TrackDefinition, TrackMod } from '../sim/track';
 import { TRACKS } from '../sim/tracks';
 import {
   COUNTDOWN_TICKS,
@@ -37,10 +36,15 @@ import {
   SECOND_PLAYER_CAR_ID,
 } from '../sim/types';
 import {
+  type BotEconomies,
   buildFromUpgrades,
+  DEFAULT_BOT_ECONOMIES,
+  DEFAULT_ECONOMY,
   DEFAULT_UPGRADES,
   getPrizeForPlace,
   getUpgradeCost,
+  type RacerEconomy,
+  spendBotMoney,
   type UpgradeLevels,
   type UpgradeStat,
 } from '../sim/upgrades';
@@ -52,15 +56,17 @@ export type GameMode = 'classic' | 'make-way';
 export interface MakeWayState {
   round: number;
   targetScore: TargetScore;
-  pieces: readonly TrackPieceId[];
+  mods: readonly TrackMod[];
   scores: Readonly<Record<string, number>>;
-  draftOptions: readonly TrackPieceId[];
+  draftOptions: readonly TrackMod[];
   draftTurn: 1 | 2;
   draftSeed: number;
-  botAddedPiece: TrackPieceId | null;
+  botAddedMod: TrackMod | null;
   lastRound: readonly RoundScoreEntry[];
   roundPayout: number;
   tournamentBonus: number;
+  p2RoundPayout: number;
+  p2TournamentBonus: number;
   winnerId: string | null;
   isTieBreak: boolean;
   tournamentOrder: readonly string[];
@@ -126,12 +132,24 @@ export interface GameStoreState {
   p2MaxHp: number;
   p2Wear: number;
   muted: boolean;
-  /** Wallet balance earned by finishing races [Kč]. */
+  /** Wallet balance earned by player 1 [Kč]. */
   money: number;
-  /** Shared garage upgrade levels; everyone starts broke (0/0/0). */
+  /** Player 1 garage upgrade levels; everyone starts broke (0/0/0). */
   upgrades: UpgradeLevels;
-  /** Prize money paid out for the just-finished race. */
+  /** Prize money paid out to player 1 for the just-finished race. */
   lastPayout: number;
+  /** Wallet balance earned by player 2 [Kč]. */
+  p2Money: number;
+  /** Player 2 garage upgrade levels; everyone starts broke (0/0/0). */
+  p2Upgrades: UpgradeLevels;
+  /** Prize money paid out to player 2 for the just-finished race. */
+  p2LastPayout: number;
+  /** Individual wallets and upgrade levels for every bot. */
+  botEconomies: BotEconomies;
+  /** Prize money earned by each bot in the just-finished race. */
+  lastBotPayouts: Readonly<Record<string, number>>;
+  /** Upgrades bought by each bot right after the just-finished race. */
+  lastBotBought: Readonly<Record<string, readonly UpgradeStat[]>>;
   /** Guards against paying prize money twice when bots finish later. */
   payoutAwardedRaceId: number;
   /** Number of local human players on PC. */
@@ -164,7 +182,7 @@ export interface GameStoreState {
   isNewRecord: boolean;
   /** Results from the winner to the last racer, empty until all humans finish. */
   standings: readonly Standing[];
-  buyUpgrade: (stat: UpgradeStat) => boolean;
+  buyUpgrade: (stat: UpgradeStat, player?: 1 | 2) => boolean;
   resetProgress: () => void;
   setPlayerCount: (count: 1 | 2) => void;
   pickToy: (toy: ToyKind) => void;
@@ -178,7 +196,7 @@ export interface GameStoreState {
   pickTrack: (track: TrackDefinition) => void;
   setGameMode: (mode: GameMode) => void;
   setMakeWayTargetScore: (score: TargetScore) => void;
-  pickDraftPiece: (pieceId: TrackPieceId) => void;
+  pickDraftMod: (mod: TrackMod) => void;
   nextMakeWayRound: () => void;
   startRace: () => void;
   togglePause: () => void;
@@ -204,6 +222,15 @@ export function getPlayerToy({ racers }: GameStoreState): ToyKind {
 
 export function getSecondPlayerToy({ secondToy }: GameStoreState): ToyKind {
   return secondToy;
+}
+
+export function getRacerUpgrades(
+  state: Pick<GameStoreState, 'upgrades' | 'p2Upgrades' | 'botEconomies'>,
+  id: string,
+): UpgradeLevels {
+  if (id === PLAYER_CAR_ID) return state.upgrades;
+  if (id === SECOND_PLAYER_CAR_ID) return state.p2Upgrades;
+  return state.botEconomies[id]?.upgrades ?? DEFAULT_UPGRADES;
 }
 
 function buildRacers(
@@ -250,13 +277,19 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   p2HeldItem: null,
   p2IsBoosting: false,
   p2DamageMask: 0,
-  p2Hp: buildFromUpgrades(save.upgrades ?? DEFAULT_UPGRADES).maxHp,
-  p2MaxHp: buildFromUpgrades(save.upgrades ?? DEFAULT_UPGRADES).maxHp,
+  p2Hp: buildFromUpgrades(save.p2Upgrades ?? DEFAULT_UPGRADES).maxHp,
+  p2MaxHp: buildFromUpgrades(save.p2Upgrades ?? DEFAULT_UPGRADES).maxHp,
   p2Wear: 0,
   muted: save.muted,
   money: save.money ?? 0,
   upgrades: save.upgrades ?? DEFAULT_UPGRADES,
   lastPayout: 0,
+  p2Money: save.p2Money ?? 0,
+  p2Upgrades: save.p2Upgrades ?? DEFAULT_UPGRADES,
+  p2LastPayout: 0,
+  botEconomies: save.botEconomies ?? DEFAULT_BOT_ECONOMIES,
+  lastBotPayouts: {},
+  lastBotBought: {},
   payoutAwardedRaceId: -1,
   playerCount: savedPlayerCount,
   secondToy: savedToy2.kind,
@@ -276,17 +309,37 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   bestLapsMs: save.bestLapsMs,
   isNewRecord: false,
   standings: [],
-  buyUpgrade: (stat) => {
-    const { money, upgrades } = get();
+  buyUpgrade: (stat, player = 1) => {
+    const state = get();
+    const money = player === 2 ? state.p2Money : state.money;
+    const upgrades = player === 2 ? state.p2Upgrades : state.upgrades;
     const cost = getUpgradeCost(upgrades[stat]);
     if (cost === null || money < cost) return false;
-    set({
-      money: money - cost,
-      upgrades: { ...upgrades, [stat]: upgrades[stat] + 1 },
-    });
+    if (player === 2) {
+      set({
+        p2Money: money - cost,
+        p2Upgrades: { ...upgrades, [stat]: upgrades[stat] + 1 },
+      });
+    } else {
+      set({
+        money: money - cost,
+        upgrades: { ...upgrades, [stat]: upgrades[stat] + 1 },
+      });
+    }
     return true;
   },
-  resetProgress: () => set({ money: 0, upgrades: DEFAULT_UPGRADES }),
+  resetProgress: () =>
+    set({
+      money: 0,
+      upgrades: DEFAULT_UPGRADES,
+      lastPayout: 0,
+      p2Money: 0,
+      p2Upgrades: DEFAULT_UPGRADES,
+      p2LastPayout: 0,
+      botEconomies: DEFAULT_BOT_ECONOMIES,
+      lastBotPayouts: {},
+      lastBotBought: {},
+    }),
   setPlayerCount: (count) =>
     set((state) => {
       if (state.playerCount === count) return state;
@@ -331,43 +384,50 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     set((state) => ({
       gameMode: mode,
       makeWay: null,
-      track:
-        mode === 'make-way' ? buildMakeWayTrack([], 1) : state.classicTrack,
+      track: state.classicTrack,
     })),
   setMakeWayTargetScore: (score) => set({ makeWayTargetScore: score }),
-  pickDraftPiece: (pieceId) =>
+  pickDraftMod: (mod) =>
     set((state) => {
-      const { makeWay, playerCount, upgrades } = state;
+      const { makeWay, playerCount, upgrades, classicTrack } = state;
       if (!makeWay) return state;
-      const nextPieces = appendMakeWayPiece(makeWay.pieces, pieceId);
+      const nextMods = appendTrackMod(makeWay.mods, mod);
       const nextSeed = makeWay.draftSeed + 1;
 
-      // In 2-player mode both humans add a piece each round
+      // In 2-player mode both humans add a modification each round
       if (playerCount === 2 && makeWay.draftTurn === 1) {
         return {
           makeWay: {
             ...makeWay,
-            pieces: nextPieces,
+            mods: nextMods,
             draftTurn: 2,
             draftSeed: nextSeed,
-            draftOptions: rollDraftOptions(nextSeed * 31 + 7, nextPieces, 3),
+            draftOptions: rollModDraftOptions(
+              classicTrack,
+              nextSeed * 31 + 7,
+              nextMods,
+              3,
+            ),
           },
-          track: buildMakeWayTrack(nextPieces, makeWay.round),
+          track: buildModdedClassicTrack(classicTrack, nextMods, makeWay.round),
         };
       }
 
       const maxHp = buildFromUpgrades(upgrades).maxHp;
+      const p2MaxHp = buildFromUpgrades(state.p2Upgrades).maxHp;
       return {
         phase: 'racing',
-        track: buildMakeWayTrack(nextPieces, makeWay.round),
+        track: buildModdedClassicTrack(classicTrack, nextMods, makeWay.round),
         raceId: state.raceId + 1,
         makeWay: {
           ...makeWay,
-          pieces: nextPieces,
+          mods: nextMods,
           draftSeed: nextSeed,
           lastRound: [],
           roundPayout: 0,
           tournamentBonus: 0,
+          p2RoundPayout: 0,
+          p2TournamentBonus: 0,
         },
         speedKmh: 0,
         isDrifting: false,
@@ -389,60 +449,77 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         p2HeldItem: null,
         p2IsBoosting: false,
         p2DamageMask: 0,
-        p2Hp: maxHp,
-        p2MaxHp: maxHp,
+        p2Hp: p2MaxHp,
+        p2MaxHp,
         p2Wear: 0,
         lapTimesMs: [],
         lastLapDeltaMs: null,
         p2LapTimesMs: [],
         p2LastLapDeltaMs: null,
         lastPayout: 0,
+        p2LastPayout: 0,
+        lastBotPayouts: {},
+        lastBotBought: {},
         isNewRecord: false,
         standings: [],
       };
     }),
   nextMakeWayRound: () =>
     set((state) => {
-      const { makeWay, playerCount } = state;
+      const { makeWay, playerCount, classicTrack } = state;
       if (!makeWay) return state;
       const nextRound = makeWay.round + 1;
-      let nextPieces = makeWay.pieces;
+      let nextMods = makeWay.mods;
       let nextSeed = makeWay.draftSeed + 13;
-      let botAddedPiece: TrackPieceId | null = null;
-      // In 1P mode a bot adds an extra piece on even rounds so the track grows quickly
+      let botAddedMod: TrackMod | null = null;
+      // In 1P mode a bot adds an extra upgrade on even rounds
       if (playerCount === 1 && nextRound % 2 === 0) {
-        botAddedPiece = pickBotPiece(nextSeed * 17 + nextRound, nextPieces);
-        nextPieces = appendMakeWayPiece(nextPieces, botAddedPiece);
-        nextSeed += 1;
+        const picked = pickBotMod(
+          classicTrack,
+          nextSeed * 17 + nextRound,
+          nextMods,
+        );
+        if (picked) {
+          botAddedMod = picked;
+          nextMods = appendTrackMod(nextMods, picked);
+          nextSeed += 1;
+        }
       }
       return {
         phase: 'building',
-        track: buildMakeWayTrack(nextPieces, nextRound),
+        track: buildModdedClassicTrack(classicTrack, nextMods, nextRound),
         makeWay: {
           ...makeWay,
           round: nextRound,
-          pieces: nextPieces,
+          mods: nextMods,
           draftTurn: 1,
           draftSeed: nextSeed,
-          draftOptions: rollDraftOptions(
+          draftOptions: rollModDraftOptions(
+            classicTrack,
             nextSeed * 31 + nextRound,
-            nextPieces,
+            nextMods,
             3,
           ),
-          botAddedPiece,
+          botAddedMod,
           lastRound: [],
           roundPayout: 0,
           tournamentBonus: 0,
+          p2RoundPayout: 0,
+          p2TournamentBonus: 0,
         },
         standings: [],
         lapTimesMs: [],
         p2LapTimesMs: [],
         lastPayout: 0,
+        p2LastPayout: 0,
+        lastBotPayouts: {},
+        lastBotBought: {},
       };
     }),
   startRace: () =>
     set((state) => {
       const maxHp = buildFromUpgrades(state.upgrades).maxHp;
+      const p2MaxHp = buildFromUpgrades(state.p2Upgrades).maxHp;
       if (state.gameMode === 'make-way') {
         const scores: Record<string, number> = {};
         for (const racer of state.racers) {
@@ -452,19 +529,26 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         return {
           phase: 'building',
           raceId: state.raceId + 1,
-          track: buildMakeWayTrack([], 1),
+          track: buildModdedClassicTrack(state.classicTrack, [], 1),
           makeWay: {
             round: 1,
             targetScore: state.makeWayTargetScore,
-            pieces: [],
+            mods: [],
             scores,
-            draftOptions: rollDraftOptions(draftSeed, [], 3),
+            draftOptions: rollModDraftOptions(
+              state.classicTrack,
+              draftSeed,
+              [],
+              3,
+            ),
             draftTurn: 1,
             draftSeed,
-            botAddedPiece: null,
+            botAddedMod: null,
             lastRound: [],
             roundPayout: 0,
             tournamentBonus: 0,
+            p2RoundPayout: 0,
+            p2TournamentBonus: 0,
             winnerId: null,
             isTieBreak: false,
             tournamentOrder: state.racers.map(({ id }) => id),
@@ -489,14 +573,17 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
           p2HeldItem: null,
           p2IsBoosting: false,
           p2DamageMask: 0,
-          p2Hp: maxHp,
-          p2MaxHp: maxHp,
+          p2Hp: p2MaxHp,
+          p2MaxHp,
           p2Wear: 0,
           lapTimesMs: [],
           lastLapDeltaMs: null,
           p2LapTimesMs: [],
           p2LastLapDeltaMs: null,
           lastPayout: 0,
+          p2LastPayout: 0,
+          lastBotPayouts: {},
+          lastBotBought: {},
           isNewRecord: false,
           standings: [],
         };
@@ -525,14 +612,17 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         p2HeldItem: null,
         p2IsBoosting: false,
         p2DamageMask: 0,
-        p2Hp: maxHp,
-        p2MaxHp: maxHp,
+        p2Hp: p2MaxHp,
+        p2MaxHp,
         p2Wear: 0,
         lapTimesMs: [],
         lastLapDeltaMs: null,
         p2LapTimesMs: [],
         p2LastLapDeltaMs: null,
         lastPayout: 0,
+        p2LastPayout: 0,
+        lastBotPayouts: {},
+        lastBotBought: {},
         isNewRecord: false,
         standings: [],
       };
@@ -575,12 +665,18 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     }),
   finishRace: (standings, bonuses) =>
     set((state) => {
+      if (state.payoutAwardedRaceId === state.raceId) {
+        return { phase: 'finished', standings };
+      }
+      const nextBotEconomies: Record<string, RacerEconomy> = {
+        ...state.botEconomies,
+      };
+      const lastBotPayouts: Record<string, number> = {};
+      const lastBotBought: Record<string, readonly UpgradeStat[]> = {};
+
       if (state.gameMode === 'make-way' && state.makeWay) {
-        if (state.payoutAwardedRaceId === state.raceId) {
-          return { phase: 'finished', standings };
-        }
         const safeBonuses: RoundBonuses = bonuses ?? {
-          checkpointLeaderId: null,
+          checkpointLeaders: [],
           rescuedCarIds: [],
         };
         const scored = scoreMakeWayRound(
@@ -589,27 +685,49 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
           safeBonuses,
           state.makeWay.targetScore,
         );
-        const humanIds =
-          state.playerCount === 2
-            ? [PLAYER_CAR_ID, SECOND_PLAYER_CAR_ID]
-            : [PLAYER_CAR_ID];
-        const humanPlaces = standings.flatMap(({ id }, i) =>
-          humanIds.includes(id) ? [i + 1] : [],
+        const tourPlaceById = new Map(
+          scored.tournamentOrder.map((id, i) => [id, i + 1]),
         );
-        const bestPlace =
-          humanPlaces.length > 0 ? Math.min(...humanPlaces) : standings.length;
-        const roundPayout = getRoundPrizeForPlace(bestPlace);
-        const humanTourPlaces = scored.tournamentOrder.flatMap((id, i) =>
-          humanIds.includes(id) ? [i + 1] : [],
-        );
-        const bestTourPlace =
-          humanTourPlaces.length > 0
-            ? Math.min(...humanTourPlaces)
-            : scored.tournamentOrder.length;
-        const tournamentBonus = scored.winnerId
-          ? getTournamentPrizeForPlace(bestTourPlace)
-          : 0;
-        const totalPayout = roundPayout + tournamentBonus;
+
+        let p1RoundPayout = 0;
+        let p1TourBonus = 0;
+        let p2RoundPayout = 0;
+        let p2TourBonus = 0;
+
+        for (let i = 0; i < standings.length; i += 1) {
+          const { id } = standings[i];
+          const place = i + 1;
+          const roundPrize = getRoundPrizeForPlace(place);
+          const tourPlace = tourPlaceById.get(id) ?? standings.length;
+          const tourBonus = scored.winnerId
+            ? getTournamentPrizeForPlace(tourPlace)
+            : 0;
+          const totalPrize = roundPrize + tourBonus;
+
+          if (id === PLAYER_CAR_ID) {
+            p1RoundPayout = roundPrize;
+            p1TourBonus = tourBonus;
+          } else if (state.playerCount === 2 && id === SECOND_PLAYER_CAR_ID) {
+            p2RoundPayout = roundPrize;
+            p2TourBonus = tourBonus;
+          } else if (id.startsWith('bot-')) {
+            const currentEco = state.botEconomies[id] ?? DEFAULT_ECONOMY;
+            const spent = spendBotMoney(
+              id,
+              {
+                money: currentEco.money + totalPrize,
+                upgrades: currentEco.upgrades,
+              },
+              state.raceId * 37 + i * 13 + 7,
+            );
+            nextBotEconomies[id] = spent.economy;
+            lastBotPayouts[id] = totalPrize;
+            lastBotBought[id] = spent.bought;
+          }
+        }
+
+        const p1Total = p1RoundPayout + p1TourBonus;
+        const p2Total = p2RoundPayout + p2TourBonus;
         return {
           phase: 'finished',
           standings,
@@ -617,48 +735,71 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
             ...state.makeWay,
             scores: scored.scores,
             lastRound: scored.breakdown,
-            roundPayout,
-            tournamentBonus,
+            roundPayout: p1RoundPayout,
+            tournamentBonus: p1TourBonus,
+            p2RoundPayout,
+            p2TournamentBonus: p2TourBonus,
             winnerId: scored.winnerId,
             isTieBreak: scored.isTieBreak,
             tournamentOrder: scored.tournamentOrder,
           },
-          money: state.money + totalPayout,
-          lastPayout: totalPayout,
+          money: state.money + p1Total,
+          lastPayout: p1Total,
+          p2Money: state.p2Money + p2Total,
+          p2LastPayout: p2Total,
+          botEconomies: nextBotEconomies,
+          lastBotPayouts,
+          lastBotBought,
           payoutAwardedRaceId: state.raceId,
         };
       }
-      if (state.payoutAwardedRaceId === state.raceId) {
-        return { phase: 'finished', standings };
+
+      let p1Payout = 0;
+      let p2Payout = 0;
+      for (let i = 0; i < standings.length; i += 1) {
+        const { id } = standings[i];
+        const prize = getPrizeForPlace(i + 1);
+        if (id === PLAYER_CAR_ID) {
+          p1Payout = prize;
+        } else if (state.playerCount === 2 && id === SECOND_PLAYER_CAR_ID) {
+          p2Payout = prize;
+        } else if (id.startsWith('bot-')) {
+          const currentEco = state.botEconomies[id] ?? DEFAULT_ECONOMY;
+          const spent = spendBotMoney(
+            id,
+            {
+              money: currentEco.money + prize,
+              upgrades: currentEco.upgrades,
+            },
+            state.raceId * 37 + i * 13 + 7,
+          );
+          nextBotEconomies[id] = spent.economy;
+          lastBotPayouts[id] = prize;
+          lastBotBought[id] = spent.bought;
+        }
       }
-      const humanPlaces = standings.flatMap(({ id }, i) =>
-        id === PLAYER_CAR_ID ||
-        (state.playerCount === 2 && id === SECOND_PLAYER_CAR_ID)
-          ? [i + 1]
-          : [],
-      );
-      const bestPlace =
-        humanPlaces.length > 0 ? Math.min(...humanPlaces) : standings.length;
-      const payout = getPrizeForPlace(bestPlace);
       return {
         phase: 'finished',
         standings,
-        money: state.money + payout,
-        lastPayout: payout,
+        money: state.money + p1Payout,
+        lastPayout: p1Payout,
+        p2Money: state.p2Money + p2Payout,
+        p2LastPayout: p2Payout,
+        botEconomies: nextBotEconomies,
+        lastBotPayouts,
+        lastBotBought,
         payoutAwardedRaceId: state.raceId,
       };
     }),
   returnToMenu: () =>
     set((state) => {
       const maxHp = buildFromUpgrades(state.upgrades).maxHp;
+      const p2MaxHp = buildFromUpgrades(state.p2Upgrades).maxHp;
       return {
         phase: 'menu',
         raceId: state.raceId + 1,
         makeWay: null,
-        track:
-          state.gameMode === 'make-way'
-            ? buildMakeWayTrack([], 1)
-            : state.classicTrack,
+        track: state.classicTrack,
         speedKmh: 0,
         isDrifting: false,
         heldItem: null,
@@ -674,8 +815,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         p2HeldItem: null,
         p2IsBoosting: false,
         p2DamageMask: 0,
-        p2Hp: maxHp,
-        p2MaxHp: maxHp,
+        p2Hp: p2MaxHp,
+        p2MaxHp,
         p2Wear: 0,
         fps: 0,
       };
@@ -695,6 +836,9 @@ useGameStore.subscribe((state, previous) => {
     keyBindings,
     money,
     upgrades,
+    p2Money,
+    p2Upgrades,
+    botEconomies,
   } = state;
   if (
     bestLapsMs !== previous.bestLapsMs ||
@@ -705,7 +849,10 @@ useGameStore.subscribe((state, previous) => {
     secondToy !== previous.secondToy ||
     keyBindings !== previous.keyBindings ||
     money !== previous.money ||
-    upgrades !== previous.upgrades
+    upgrades !== previous.upgrades ||
+    p2Money !== previous.p2Money ||
+    p2Upgrades !== previous.p2Upgrades ||
+    botEconomies !== previous.botEconomies
   ) {
     writeSave({
       version: 2,
@@ -718,6 +865,9 @@ useGameStore.subscribe((state, previous) => {
       keyBindings,
       money,
       upgrades,
+      p2Money,
+      p2Upgrades,
+      botEconomies,
     });
   }
 });

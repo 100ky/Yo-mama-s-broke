@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CarVisualRig } from '../CarVisualRig';
 import { ball, crossBar, longBar } from './shapes';
+import type { UpgradeAnchors } from './upgradeVisuals';
 
 const TIN = new THREE.Color(0x6f95a3);
 const TIN_LIGHT = new THREE.Color(0x9db9bf);
@@ -24,6 +25,21 @@ export class RobotRig extends CarVisualRig {
   readonly starter: THREE.Object3D;
   readonly starterKind = 'switch' as const;
   readonly gripHeight = 2.05;
+  protected override readonly upgradeAnchors: UpgradeAnchors = {
+    sideX: 0.62,
+    sideY: 0.86,
+    sideHalfZ: 0.34,
+    frontZ: -0.5,
+    frontY: 0.94,
+    wingZ: 0.52,
+    wingY: 1.34,
+    wingWidth: 1.14,
+    exhaustZ: 0.54,
+    exhaustY: 0.96,
+    exhaustX: 0.34,
+    crownY: 1.96,
+    crownZ: 0,
+  };
   private readonly torso: THREE.Mesh;
   private readonly switchLever: THREE.Mesh;
   private readonly leftArm: THREE.Mesh;

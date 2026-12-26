@@ -191,7 +191,14 @@ export class BotController {
 
     const rammingTarget =
       this.ramTicks > 0 && this.ramTarget >= 0 ? cars[this.ramTarget] : null;
-    if (rammingTarget) {
+    // Dodge physical chicane-block obstacles ahead
+    const dodgeLane = !hasFinished ? this.findAheadObstacle(car, lane) : null;
+    if (dodgeLane !== null) {
+      this.clearRam();
+      this.clearMistake();
+      lane = dodgeLane;
+      laneStep = 0.24;
+    } else if (rammingTarget) {
       lane = clamp(rammingTarget.lateral, this.track.roadHalfWidth - 0.6);
       laneStep = RAM_LANE_STEP;
       pace = Math.max(pace, rammingTarget.speed + SHOVE_BOOST);
@@ -578,6 +585,44 @@ export class BotController {
     this.mistakeSide = side;
     this.mistakeCooldown = Math.round(cooldown);
     this.clearRam();
+  }
+
+  private findAheadObstacle(
+    car: CarSnapshot,
+    currentLane: number,
+  ): number | null {
+    let bestAhead = 26;
+    let dodgeLane: number | null = null;
+    const edge = this.track.roadHalfWidth - 1.35;
+    for (const obs of this.track.obstacles) {
+      const ahead = this.wrap(obs.distance - car.progress);
+      if (ahead < 1 || ahead >= bestAhead) continue;
+      const clearance = obs.halfWidth + 1.45;
+      if (
+        Math.abs(currentLane - obs.lateral) < clearance ||
+        Math.abs(car.lateral - obs.lateral) < obs.halfWidth + 1.35
+      ) {
+        bestAhead = ahead;
+        const rightLane = obs.lateral + obs.halfWidth + 1.65;
+        const leftLane = obs.lateral - obs.halfWidth - 1.65;
+        const canRight = rightLane <= edge;
+        const canLeft = leftLane >= -edge;
+        if (canRight && canLeft) {
+          dodgeLane =
+            Math.abs(rightLane - car.lateral) <=
+            Math.abs(leftLane - car.lateral)
+              ? rightLane
+              : leftLane;
+        } else if (canRight) {
+          dodgeLane = rightLane;
+        } else if (canLeft) {
+          dodgeLane = leftLane;
+        } else {
+          dodgeLane = obs.lateral >= 0 ? -edge : edge;
+        }
+      }
+    }
+    return dodgeLane;
   }
 
   private wrap(distance: number): number {

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { PLAYER_CAR_ID, SECOND_PLAYER_CAR_ID } from '../sim/types';
+import { UPGRADE_STAT_LABELS } from '../sim/upgrades';
 import { getBestLapMs, useGameStore } from '../store/gameStore';
 import { formatTime } from './formatTime';
 import { GarageModal } from './GarageModal';
@@ -18,6 +19,10 @@ export function RaceResults() {
   const isNewRecord = useGameStore((s) => s.isNewRecord);
   const lastPayout = useGameStore((s) => s.lastPayout);
   const money = useGameStore((s) => s.money);
+  const p2LastPayout = useGameStore((s) => s.p2LastPayout);
+  const p2Money = useGameStore((s) => s.p2Money);
+  const lastBotPayouts = useGameStore((s) => s.lastBotPayouts);
+  const lastBotBought = useGameStore((s) => s.lastBotBought);
   const startRace = useGameStore((s) => s.startRace);
   const nextMakeWayRound = useGameStore((s) => s.nextMakeWayRound);
   const returnToMenu = useGameStore((s) => s.returnToMenu);
@@ -42,6 +47,14 @@ export function RaceResults() {
       : isTwoPlayers && id === SECOND_PLAYER_CAR_ID
         ? `Hráč 2 · ${racerName(id)}`
         : racerName(id);
+  const garageLabel = isTwoPlayers
+    ? `Dílna (1P ${money} · 2P ${p2Money} Kč)`
+    : `Dílna (${money} Kč)`;
+  const formatBought = (id: string) => {
+    const bought = lastBotBought[id];
+    if (!bought || bought.length === 0) return null;
+    return bought.map((stat) => UPGRADE_STAT_LABELS[stat]).join(', ');
+  };
 
   if (gameMode === 'make-way' && makeWay) {
     const breakdownById = new Map(
@@ -57,7 +70,7 @@ export function RaceResults() {
       >
         <div className="receipt relative w-full max-w-md bg-zinc-50 px-6 py-5 font-mono text-sm text-zinc-800">
           <h2 className="text-center text-base font-bold">
-            Stavba dráhy · kolo {makeWay.round}
+            Úprava tratě · kolo {makeWay.round}
           </h2>
           <p className="text-center text-xs text-zinc-600">
             Cíl turnaje: {makeWay.targetScore} bodů
@@ -88,6 +101,8 @@ export function RaceResults() {
               const isHuman =
                 id === PLAYER_CAR_ID ||
                 (isTwoPlayers && id === SECOND_PLAYER_CAR_ID);
+              const botPayout = lastBotPayouts[id];
+              const botBoughtText = formatBought(id);
               return (
                 <li key={id} className={isHuman ? 'font-bold' : ''}>
                   <div className="flex items-baseline justify-between gap-2 tabular-nums">
@@ -111,19 +126,27 @@ export function RaceResults() {
                       style={{ width: `${gainPct}%` }}
                     />
                   </div>
-                  {entry && (
+                  {(entry || botPayout !== undefined) && (
                     <div className="mt-1 flex flex-wrap gap-1 font-sans text-[10px] font-bold">
-                      <span className="rounded bg-zinc-200 px-1.5 py-0.5 text-zinc-800">
-                        {entry.place}. místo +{entry.placePoints}
-                      </span>
-                      {entry.checkpointBonus > 0 && (
-                        <span className="rounded bg-amber-200 px-1.5 py-0.5 text-amber-900">
-                          🚩 Půlka +{entry.checkpointBonus}
+                      {entry && (
+                        <span className="rounded bg-zinc-200 px-1.5 py-0.5 text-zinc-800">
+                          {entry.place}. místo +{entry.placePoints}
                         </span>
                       )}
-                      {entry.noFallBonus > 0 && (
+                      {entry && entry.checkpointBonus > 0 && (
+                        <span className="rounded bg-amber-200 px-1.5 py-0.5 text-amber-900">
+                          🚩 Checkpoint +{entry.checkpointBonus}
+                        </span>
+                      )}
+                      {entry && entry.noFallBonus > 0 && (
                         <span className="rounded bg-emerald-200 px-1.5 py-0.5 text-emerald-900">
                           🛡️ Bez pádu +{entry.noFallBonus}
+                        </span>
+                      )}
+                      {!isHuman && botPayout !== undefined && (
+                        <span className="rounded bg-sky-100 px-1.5 py-0.5 text-sky-900">
+                          +{botPayout} Kč
+                          {botBoughtText ? ` · 🛒 ${botBoughtText}` : ''}
                         </span>
                       )}
                     </div>
@@ -134,20 +157,48 @@ export function RaceResults() {
           </ol>
 
           <div className="mt-3 border-t border-dashed border-zinc-400 pt-2 tabular-nums">
-            <p className="flex justify-between font-bold text-emerald-700">
-              <span>Za kolo</span>
-              <span>+{makeWay.roundPayout} Kč</span>
-            </p>
-            {makeWay.tournamentBonus > 0 && (
-              <p className="flex justify-between font-bold text-amber-700">
-                <span>Bonus za turnaj</span>
-                <span>+{makeWay.tournamentBonus} Kč</span>
-              </p>
+            {isTwoPlayers ? (
+              <>
+                <p className="flex justify-between font-bold text-emerald-700">
+                  <span>Hráč 1</span>
+                  <span>
+                    +{makeWay.roundPayout + makeWay.tournamentBonus} Kč ({money}{' '}
+                    Kč)
+                  </span>
+                </p>
+                <p className="flex justify-between font-bold text-sky-700">
+                  <span>Hráč 2</span>
+                  <span>
+                    +{makeWay.p2RoundPayout + makeWay.p2TournamentBonus} Kč (
+                    {p2Money} Kč)
+                  </span>
+                </p>
+                {(makeWay.tournamentBonus > 0 ||
+                  makeWay.p2TournamentBonus > 0) && (
+                  <p className="mt-0.5 text-[11px] text-amber-700">
+                    Z toho bonus za turnaj: 1P +{makeWay.tournamentBonus} · 2P +
+                    {makeWay.p2TournamentBonus} Kč
+                  </p>
+                )}
+              </>
+            ) : (
+              <>
+                <p className="flex justify-between font-bold text-emerald-700">
+                  <span>Za kolo</span>
+                  <span>+{makeWay.roundPayout} Kč</span>
+                </p>
+                {makeWay.tournamentBonus > 0 && (
+                  <p className="flex justify-between font-bold text-amber-700">
+                    <span>Bonus za turnaj</span>
+                    <span>+{makeWay.tournamentBonus} Kč</span>
+                  </p>
+                )}
+                <p className="flex justify-between text-xs text-zinc-600">
+                  <span>Kasa celkem</span>
+                  <span>{money} Kč</span>
+                </p>
+              </>
             )}
-            <p className="flex justify-between text-xs text-zinc-600">
-              <span>Kasa celkem</span>
-              <span>{money} Kč</span>
-            </p>
           </div>
         </div>
 
@@ -158,14 +209,14 @@ export function RaceResults() {
             onClick={hasWinner ? startRace : nextMakeWayRound}
             className="min-h-12 cursor-pointer rounded-xl bg-emerald-500 px-6 font-bold text-slate-950 active:bg-emerald-400"
           >
-            {hasWinner ? 'Nový turnaj' : 'Postavit další díl →'}
+            {hasWinner ? 'Nový turnaj' : 'Upravit trať →'}
           </button>
           <button
             type="button"
             onClick={() => setIsGarageOpen(true)}
             className="min-h-12 cursor-pointer rounded-xl bg-amber-400 px-6 font-bold text-slate-950 active:bg-amber-300"
           >
-            Dílna ({money} Kč)
+            {garageLabel}
           </button>
           <button
             type="button"
@@ -259,14 +310,52 @@ export function RaceResults() {
         )}
 
         <div className="mt-2 border-t border-dashed border-zinc-400 pt-2 tabular-nums">
-          <p className="flex justify-between font-bold text-emerald-700">
-            <span>Výhra</span>
-            <span>+{lastPayout} Kč</span>
-          </p>
-          <p className="flex justify-between text-xs text-zinc-600">
-            <span>Kasa celkem</span>
-            <span>{money} Kč</span>
-          </p>
+          {isTwoPlayers ? (
+            <>
+              <p className="flex justify-between font-bold text-emerald-700">
+                <span>Hráč 1</span>
+                <span>
+                  +{lastPayout} Kč ({money} Kč)
+                </span>
+              </p>
+              <p className="flex justify-between font-bold text-sky-700">
+                <span>Hráč 2</span>
+                <span>
+                  +{p2LastPayout} Kč ({p2Money} Kč)
+                </span>
+              </p>
+            </>
+          ) : (
+            <>
+              <p className="flex justify-between font-bold text-emerald-700">
+                <span>Výhra</span>
+                <span>+{lastPayout} Kč</span>
+              </p>
+              <p className="flex justify-between text-xs text-zinc-600">
+                <span>Kasa celkem</span>
+                <span>{money} Kč</span>
+              </p>
+            </>
+          )}
+          {standings.some(({ id }) => lastBotPayouts[id] !== undefined) && (
+            <div className="mt-1.5 border-t border-dotted border-zinc-300 pt-1.5 text-[11px] text-zinc-600">
+              <p className="font-bold text-zinc-700">Boti</p>
+              {standings.map(({ id }) => {
+                const payout = lastBotPayouts[id];
+                if (payout === undefined) return null;
+                const boughtText = formatBought(id);
+                return (
+                  <p key={id} className="flex justify-between gap-2">
+                    <span className="truncate">{racerName(id)}</span>
+                    <span className="shrink-0">
+                      +{payout} Kč
+                      {boughtText ? ` · 🛒 ${boughtText}` : ''}
+                    </span>
+                  </p>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         {isNewRecord ? (
@@ -298,7 +387,7 @@ export function RaceResults() {
           onClick={() => setIsGarageOpen(true)}
           className="min-h-12 cursor-pointer rounded-xl bg-amber-400 px-6 font-bold text-slate-950 active:bg-amber-300"
         >
-          Dílna ({money} Kč)
+          {garageLabel}
         </button>
         <button
           type="button"

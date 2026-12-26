@@ -3,6 +3,7 @@ import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { CarSnapshot } from '../../sim/types';
 import { CarVisualRig } from '../CarVisualRig';
 import { ball, crossBar, longBar } from './shapes';
+import type { UpgradeAnchors } from './upgradeVisuals';
 
 const CREAM = new THREE.Color(0xf4e8c8);
 const CHROME = new THREE.Color(0xdad8cf);
@@ -48,6 +49,21 @@ export class TinCarRig extends CarVisualRig {
   readonly starter: THREE.Object3D;
   readonly starterKind = 'key' as const;
   readonly gripHeight = 1.3;
+  protected override readonly upgradeAnchors: UpgradeAnchors = {
+    sideX: 0.62,
+    sideY: 0.44,
+    sideHalfZ: 0.72,
+    frontZ: -1.42,
+    frontY: 0.42,
+    wingZ: 1.06,
+    wingY: 0.96,
+    wingWidth: 1.18,
+    exhaustZ: 1.14,
+    exhaustY: 0.52,
+    exhaustX: 0.34,
+    crownY: 1.32,
+    crownZ: 0.62,
+  };
   private readonly frontLeftWheel: THREE.Mesh;
   private readonly frontRightWheel: THREE.Mesh;
   private readonly rearLeftWheel: THREE.Mesh;

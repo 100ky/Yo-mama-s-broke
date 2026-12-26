@@ -7,7 +7,12 @@ import {
   offsetFromCentre,
   type TriangleMesh,
 } from './track';
-import { LIVING_ROOM_TRACK, SNACK_TRACK, TRACKS } from './tracks';
+import {
+  AQUARIUM_TRACK,
+  LIVING_ROOM_TRACK,
+  SNACK_TRACK,
+  TRACKS,
+} from './tracks';
 import type { Vec3 } from './types';
 import { addScaled, cross, normalize } from './vec3';
 
@@ -189,5 +194,26 @@ describe('locateOnTrack', () => {
     const { x, z } = samples[2];
     const position = locateOnTrack(track, x, z, samples.length - 1);
     expect(position.distance).toBeCloseTo(2 * spacing, 6);
+  });
+});
+
+describe('extended tracks and pantry obstacles', () => {
+  it('extends all three classic tracks', () => {
+    expect(createTrack(SNACK_TRACK).length).toBeGreaterThan(500);
+    expect(createTrack(AQUARIUM_TRACK).length).toBeGreaterThan(500);
+    expect(createTrack(LIVING_ROOM_TRACK).length).toBeGreaterThan(650);
+  });
+
+  it('places pickle jars and pantry obstacles cleanly within SNACK_TRACK road width', () => {
+    const snack = createTrack(SNACK_TRACK);
+    const kinds = new Set(snack.obstacles.map((obs) => obs.kind));
+    expect(kinds.has('pickle-jar')).toBe(true);
+    expect(kinds.has('jam-jar')).toBe(true);
+    expect(kinds.has('flour-sack')).toBe(true);
+    for (const obs of snack.obstacles) {
+      expect(Math.abs(obs.lateral) + obs.halfWidth).toBeLessThanOrEqual(
+        snack.roadHalfWidth,
+      );
+    }
   });
 });

@@ -150,6 +150,23 @@ export function createLinoTexture(): THREE.CanvasTexture {
   });
 }
 
+/** Cool dark stone floor tiles for the cellar-like pantry. */
+export function createPantryFloorTexture(): THREE.CanvasTexture {
+  const size = 128;
+  return createTexture(size, size, (ctx) => {
+    ctx.fillStyle = '#3d3b36';
+    ctx.fillRect(0, 0, size, size);
+    const half = size / 2;
+    const pad = 2;
+    ctx.fillStyle = '#6d6a61';
+    ctx.fillRect(pad, pad, half - pad * 2, half - pad * 2);
+    ctx.fillRect(half + pad, half + pad, half - pad * 2, half - pad * 2);
+    ctx.fillStyle = '#54524b';
+    ctx.fillRect(half + pad, pad, half - pad * 2, half - pad * 2);
+    ctx.fillRect(pad, half + pad, half - pad * 2, half - pad * 2);
+  });
+}
+
 /** Checked cloth, one tile is a white and a coloured stripe in both directions. */
 export function createGinghamTexture(color: string): THREE.CanvasTexture {
   const size = 64;

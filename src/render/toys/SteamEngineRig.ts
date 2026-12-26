@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { CarSnapshot } from '../../sim/types';
 import { CarVisualRig } from '../CarVisualRig';
 import { ball, crossBar, longBar } from './shapes';
+import type { UpgradeAnchors } from './upgradeVisuals';
 
 const GREEN = new THREE.Color(0x3f7449);
 const RED = new THREE.Color(0xb93a2b);
@@ -27,6 +28,21 @@ export class SteamEngineRig extends CarVisualRig {
   readonly starter: THREE.Object3D;
   readonly starterKind = 'steam' as const;
   readonly gripHeight = 2;
+  protected override readonly upgradeAnchors: UpgradeAnchors = {
+    sideX: 0.68,
+    sideY: 0.76,
+    sideHalfZ: 1.05,
+    frontZ: -1.44,
+    frontY: 0.56,
+    wingZ: 1.04,
+    wingY: 1.88,
+    wingWidth: 1.16,
+    exhaustZ: 1.24,
+    exhaustY: 0.86,
+    exhaustX: 0.42,
+    crownY: 1.98,
+    crownZ: 0.62,
+  };
   private readonly engine: THREE.Mesh;
   private readonly chimneyMesh: THREE.Mesh;
   private readonly rods: THREE.Mesh;

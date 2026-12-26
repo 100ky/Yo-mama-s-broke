@@ -1,9 +1,15 @@
 import * as THREE from 'three';
 import type { CarSnapshot, Vec3 } from '../sim/types';
+import type { UpgradeLevels } from '../sim/upgrades';
 import type { DebrisSystem } from './DebrisSystem';
 import { SceneryBatch } from './SceneryBatch';
 import { disposeTexture } from './textures';
 import { addWindUpKey } from './toys/shapes';
+import {
+  buildUpgradeVisualGeometry,
+  DEFAULT_UPGRADE_ANCHORS,
+  type UpgradeAnchors,
+} from './toys/upgradeVisuals';
 
 function lerpAngle(a: number, b: number, t: number): number {
   let diff = ((b - a + Math.PI) % (Math.PI * 2)) - Math.PI;
@@ -41,7 +47,9 @@ export abstract class CarVisualRig {
   windUp = 0;
   /** Leans in bends; wheels belong directly to the root. */
   protected readonly bodyTilt = new THREE.Group();
+  protected readonly upgradeAnchors: UpgradeAnchors = DEFAULT_UPGRADE_ANCHORS;
   private readonly detachableParts: THREE.Mesh[] = [];
+  private upgradeMesh: THREE.Mesh | null = null;
   private lastDamageMask = 0;
   private rattleTime = 0;
   private readonly debrisVelocity: Vec3 = { x: 0, y: 0, z: 0 };
@@ -73,6 +81,23 @@ export abstract class CarVisualRig {
     for (const part of this.detachableParts) {
       part.visible = true;
     }
+  }
+
+  /** Attaches batched 3D upgrade visuals matching the racer's current levels. */
+  applyUpgrades(levels: UpgradeLevels): void {
+    if (this.upgradeMesh) {
+      this.upgradeMesh.removeFromParent();
+      this.upgradeMesh.geometry.dispose();
+      this.upgradeMesh = null;
+    }
+    const geometry = buildUpgradeVisualGeometry(levels, this.upgradeAnchors);
+    if (!geometry) return;
+    const mesh = new THREE.Mesh(geometry, this.material);
+    mesh.name = 'upgrades_kit';
+    mesh.castShadow = false;
+    mesh.receiveShadow = true;
+    this.bodyTilt.add(mesh);
+    this.upgradeMesh = mesh;
   }
 
   /** Moves the parts; `driven` is the distance from the start line [m]. */
@@ -213,6 +238,11 @@ export abstract class CarVisualRig {
   }
 
   dispose(): void {
+    if (this.upgradeMesh) {
+      this.upgradeMesh.removeFromParent();
+      this.upgradeMesh.geometry.dispose();
+      this.upgradeMesh = null;
+    }
     for (const geometry of this.ownedGeometries) {
       geometry.dispose();
     }

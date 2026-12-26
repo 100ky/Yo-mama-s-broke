@@ -11,13 +11,20 @@ import type { Vec3 } from '../sim/types';
 const TILT = 0.76;
 const GROUND = Math.sin(TILT);
 const HEIGHT = Math.cos(TILT);
-const MARGIN = 3;
+const MARGIN = 4;
 /** The flight over a gap is drawn as an arc this high [m]. */
 const FLIGHT_LIFT = 13;
 /** Lower pillars would not be visible under the road [m]. */
 const MIN_PILLAR = 2.5;
 /** Centreline samples between two pillars. */
 const PILLAR_STEP = 5;
+
+interface ModDot {
+  key: string;
+  x: number;
+  y: number;
+  isPreview: boolean;
+}
 
 interface Plan {
   viewBox: string;
@@ -27,6 +34,8 @@ interface Plan {
   layers: readonly { road: string; edges: string; centreline: string }[];
   openSides: string;
   flights: string;
+  checkpoints: string;
+  modDots: readonly ModDot[];
   start: string;
 }
 
@@ -61,7 +70,8 @@ function getRuns(
 }
 
 function drawPlan(definition: TrackDefinition): Plan {
-  const { samples, roadHalfWidth } = createTrack(definition);
+  const { samples, roadHalfWidth, spacing, checkpoints, modMarkers } =
+    createTrack(definition);
   const highest = Math.max(...samples.map(({ y }) => y));
 
   const getEdge = (run: readonly TrackSample[], side: number) =>
@@ -103,16 +113,48 @@ function drawPlan(definition: TrackDefinition): Plan {
     return `M${fromX} ${fromY}Q${(fromX + toX) / 2} ${topY} ${toX} ${toY}`;
   });
 
-  const { x, y, z, dirX, dirZ } = samples[0];
+  const markerBar = (sample: TrackSample, width = 2) => {
+    const ahead = (distance: number, lateral: number): Vec3 => ({
+      x: sample.x + sample.dirX * distance - sample.dirZ * lateral,
+      y: sample.y,
+      z: sample.z + sample.dirZ * distance + sample.dirX * lateral,
+    });
+    return `${toPath([
+      ahead(-width / 2, -roadHalfWidth),
+      ahead(width / 2, -roadHalfWidth),
+      ahead(width / 2, roadHalfWidth),
+      ahead(-width / 2, roadHalfWidth),
+    ])}Z`;
+  };
+
+  const startSample = samples[0];
   const ahead = (distance: number, lateral: number): Vec3 => ({
-    x: x + dirX * distance - dirZ * lateral,
-    y,
-    z: z + dirZ * distance + dirX * lateral,
+    x: startSample.x + startSample.dirX * distance - startSample.dirZ * lateral,
+    y: startSample.y,
+    z: startSample.z + startSample.dirZ * distance + startSample.dirX * lateral,
   });
   const start = [
-    `${toPath([ahead(-1, -5), ahead(1, -5), ahead(1, 5), ahead(-1, 5)])}Z`,
+    markerBar(startSample, 2),
     `${toPath([ahead(5, -3), ahead(10, 0), ahead(5, 3)])}Z`,
   ];
+
+  const checkpointPaths = checkpoints
+    .map((dist) =>
+      markerBar(samples[Math.floor(dist / spacing) % samples.length], 2.2),
+    )
+    .join('');
+
+  const modDots: ModDot[] = modMarkers.map((marker, idx) => {
+    const sample =
+      samples[Math.floor(marker.distance / spacing) % samples.length];
+    const [x, y] = project(sample);
+    return {
+      key: `${marker.kind}-${idx}-${marker.isPreview ? 'p' : 'a'}`,
+      x,
+      y,
+      isPreview: Boolean(marker.isPreview),
+    };
+  });
 
   const edges = [...getEdge(samples, -1), ...getEdge(samples, 1)];
   const drawn = [...edges, ...drop(edges)].map(project);
@@ -135,6 +177,8 @@ function drawPlan(definition: TrackDefinition): Plan {
     layers,
     openSides,
     flights: flights.join(''),
+    checkpoints: checkpointPaths,
+    modDots,
     start: start.join(''),
   };
 }
@@ -175,7 +219,39 @@ export function TrackPlan({ track }: { track: TrackDefinition }) {
         strokeDasharray="4 3"
         fill="none"
       />
+      {plan.checkpoints && (
+        <path d={plan.checkpoints} className="fill-amber-300" />
+      )}
       <path d={plan.start} className="fill-white" />
+      {plan.modDots.map((dot) =>
+        dot.isPreview ? (
+          <g key={dot.key}>
+            <circle
+              cx={dot.x}
+              cy={dot.y}
+              r={9}
+              className="fill-emerald-400/35 stroke-emerald-300"
+              strokeWidth={2}
+            />
+            <circle
+              cx={dot.x}
+              cy={dot.y}
+              r={4.2}
+              className="fill-emerald-400 stroke-white"
+              strokeWidth={1.4}
+            />
+          </g>
+        ) : (
+          <circle
+            key={dot.key}
+            cx={dot.x}
+            cy={dot.y}
+            r={3.8}
+            className="fill-amber-400 stroke-ink"
+            strokeWidth={1.2}
+          />
+        ),
+      )}
     </svg>
   );
 }

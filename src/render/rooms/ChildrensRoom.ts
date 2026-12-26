@@ -36,13 +36,21 @@ import {
   addTeddy,
   TOY_COLORS,
 } from './looseToys';
-import { addBoxes, addFloor, addWall, FLOOR_Y, Room, WHITE } from './Room';
+import {
+  addBoxes,
+  addFloor,
+  addWall,
+  FLOOR_Y,
+  Room,
+  type RoomLighting,
+  WHITE,
+} from './Room';
 import { addSupports, type Surface } from './supports';
 
-const WEST = -108;
+const WEST = -142;
 const EAST = 84;
 const NORTH = -84;
-const SOUTH = 84;
+const SOUTH = 118;
 
 /** Low bookcase and a toy chest, both with the track across their tops. */
 const BOOKCASE: Surface = { x: [2, 33], z: [-55, -37], y: 13 };
@@ -76,7 +84,7 @@ const LOOKOUTS: readonly Lookout[] = [
     posture: 'sitting',
     hands: 'glass',
     edge: [13, 8],
-    from: 340,
+    from: 480,
     to: 74,
   },
   // Next to the landing
@@ -97,8 +105,8 @@ const LOOKOUTS: readonly Lookout[] = [
     faces: [-77, 0],
     posture: 'lying',
     hands: 'chin',
-    from: 262,
-    to: 368,
+    from: 410,
+    to: 510,
   },
   // On the floor behind the way out of the tunnel
   {
@@ -107,7 +115,7 @@ const LOOKOUTS: readonly Lookout[] = [
     faces: [36, 0],
     posture: 'lying',
     hands: 'chin',
-    from: 368,
+    from: 510,
     to: 126,
   },
 ];
@@ -128,6 +136,7 @@ export class ChildrensRoom extends Room {
     addAquariumFrame(furniture);
     this.addBookcase(furniture);
     this.addChest(furniture);
+    this.addBlanketFort(furniture);
     this.addLooseToys(furniture);
     addSupports(furniture, track, [BOOKCASE, CHEST, TANK]);
 
@@ -380,15 +389,15 @@ export class ChildrensRoom extends Room {
       );
     }
     place(batch, shelves, 30, FLOOR_Y, SOUTH, Math.PI);
-    addRockingHorse(batch, -32, 71, 1.62);
+    addRockingHorse(batch, 34, 96, 1.8);
     place(batch, createRadiator(36, CREAM), -72, 4, SOUTH, Math.PI);
   }
 
   private addWestSide(batch: SceneryBatch): void {
     place(batch, createDoor(CREAM, GLASS), WEST, FLOOR_Y, -8, Math.PI / 2);
 
-    // Blackboard on an easel at the end of the long way down
-    const [x, z] = [-98, 46];
+    // Blackboard on an easel west of the extended track
+    const [x, z] = [-132, 46];
     for (const side of [-1, 1]) {
       batch.addGeometry(
         new THREE.BoxGeometry(1.2, 40, 1.2)
@@ -465,9 +474,81 @@ export class ChildrensRoom extends Room {
     }
   }
 
+  /** Cozy blanket fort arching high over the south straight (z = 92). */
+  private addBlanketFort(batch: SceneryBatch): void {
+    // Supporting chairs stand well outside the track edges (z = 87..97)
+    for (const cx of [-90, -72]) {
+      place(batch, createChair(OAK, MUSTARD), cx, FLOOR_Y, 79, Math.PI);
+      place(batch, createChair(OAK, TEAL), cx, FLOOR_Y, 103, 0);
+    }
+    // Broomstick ridgepole spanning above the track
+    batch.addGeometry(
+      new THREE.CylinderGeometry(0.45, 0.45, 36, 8)
+        .rotateZ(Math.PI / 2)
+        .translate(-81, 27.2, 91),
+      OAK_DARK,
+    );
+    // Pitched striped blanket canopy draped between the chairs
+    const stripes = [ORANGE, CREAM, TEAL, MUSTARD, RED];
+    const minX = -98;
+    const maxX = -64;
+    const stripeW = (maxX - minX) / stripes.length;
+    stripes.forEach((tint, i) => {
+      const x0 = minX + i * stripeW;
+      const x1 = x0 + stripeW;
+      // North slope (faces up/north)
+      batch.addQuad(
+        [
+          { x: x0, y: 21, z: 78.5 },
+          { x: x1, y: 21, z: 78.5 },
+          { x: x1, y: 27.4, z: 91 },
+          { x: x0, y: 27.4, z: 91 },
+        ],
+        tint,
+      );
+      batch.addQuad(
+        [
+          { x: x0, y: 27.3, z: 91 },
+          { x: x1, y: 27.3, z: 91 },
+          { x: x1, y: 20.9, z: 78.5 },
+          { x: x0, y: 20.9, z: 78.5 },
+        ],
+        tint,
+      );
+      // South slope
+      batch.addQuad(
+        [
+          { x: x0, y: 27.4, z: 91 },
+          { x: x1, y: 27.4, z: 91 },
+          { x: x1, y: 21, z: 103.5 },
+          { x: x0, y: 21, z: 103.5 },
+        ],
+        tint,
+      );
+      batch.addQuad(
+        [
+          { x: x0, y: 20.9, z: 103.5 },
+          { x: x1, y: 20.9, z: 103.5 },
+          { x: x1, y: 27.3, z: 91 },
+          { x: x0, y: 27.3, z: 91 },
+        ],
+        tint,
+      );
+    });
+    // Cushions tucked outside the track barriers
+    for (const [cx, cz, tint] of [
+      [-95, 81, RED],
+      [-67, 81, MUSTARD],
+      [-95, 102, TEAL],
+      [-67, 102, ORANGE],
+    ] as const) {
+      batch.addGeometry(ball(3.6, 1.8, 2.8, 10).translate(cx, 1.6, cz), tint);
+    }
+  }
+
   /** Everything keeps clear of the track and of the children at the start. */
   private addLooseToys(batch: SceneryBatch): void {
-    addTeddy(batch, -93, 10);
+    addTeddy(batch, -128, 10);
     addHummingTop(batch, -36, -30);
     addRubberBall(batch, 32, 26, RED);
     const cube = 2.6;
@@ -486,8 +567,8 @@ export class ChildrensRoom extends Room {
       }
     }
     for (const [x, z] of [
-      [-39, 30],
-      [-62, 34],
+      [-82, 68],
+      [-92, 66],
       [-20, -30],
       [-14, -44],
       [60, 38],
@@ -497,9 +578,9 @@ export class ChildrensRoom extends Room {
       addCube(x, -0.05, z);
     }
     for (const [x, z, yaw, shade] of [
-      [-48, 33, 0.4, 0],
-      [-51, 36, 1.5, 1],
-      [-45, 37, 2.4, 2],
+      [-96, 62, 0.4, 0],
+      [-88, 70, 1.5, 1],
+      [-74, 68, 2.4, 2],
       [-22, -38, 0.7, 3],
     ]) {
       addCrayon(batch, x, z, yaw, TOY_COLORS[shade]);
@@ -516,12 +597,35 @@ export class ChildrensRoom extends Room {
     camera: THREE.Vector3,
     haze: THREE.Fog,
     clearHaze: THREE.Fog,
+    lighting?: RoomLighting,
   ): void {
     this.aquarium.animate(dt);
     const part = THREE.MathUtils.smoothstep(Aquarium.getDepth(camera), -3, 4);
     haze.color.lerpColors(clearHaze.color, UNDERWATER, part);
     haze.near = THREE.MathUtils.lerp(clearHaze.near, 8, part);
     haze.far = THREE.MathUtils.lerp(clearHaze.far, 105, part);
+
+    if (lighting) {
+      const inFortX =
+        THREE.MathUtils.smoothstep(camera.x, -104, -96) *
+        (1 - THREE.MathUtils.smoothstep(camera.x, -66, -58));
+      const inFortZ =
+        THREE.MathUtils.smoothstep(camera.z, 79, 85) *
+        (1 - THREE.MathUtils.smoothstep(camera.z, 99, 105));
+      const inFort = inFortX * inFortZ;
+      if (inFort > 0.001) {
+        lighting.hemi.intensity = THREE.MathUtils.lerp(
+          lighting.baseHemiIntensity,
+          lighting.baseHemiIntensity * 0.65,
+          inFort,
+        );
+        lighting.sun.intensity = THREE.MathUtils.lerp(
+          lighting.baseSunIntensity,
+          lighting.baseSunIntensity * 0.55,
+          inFort,
+        );
+      }
+    }
   }
 
   override dispose(): void {

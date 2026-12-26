@@ -554,15 +554,15 @@ export class Children {
           const { progress } = cars[index];
           return this.isOpen(lookout, ((progress % length) + length) % length);
         }) ?? focusIndex;
-      const isOpen = this.playerIndices.some((index) => {
+      const isOpenLookout = this.playerIndices.some((index) => {
         const { progress } = cars[index];
         return this.isOpen(lookout, ((progress % length) + length) % length);
       });
       const { y = 0, cover = 0 } = lookout;
       watcher.presence +=
-        ((isOpen ? 1 : 0) - watcher.presence) *
-        approach(isOpen ? SHOW_RATE : HIDE_RATE, dt);
-      if (!isOpen && (cover === 0 || watcher.presence < 0.02)) {
+        ((isOpenLookout ? 1 : 0) - watcher.presence) *
+        approach(isOpenLookout ? SHOW_RATE : HIDE_RATE, dt);
+      if (!isOpenLookout && (cover === 0 || watcher.presence < 0.02)) {
         watcher.lookout = null;
         child.mesh.visible = false;
         continue;

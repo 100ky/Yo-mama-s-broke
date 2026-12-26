@@ -20,6 +20,13 @@ const SAVE: SaveData = {
   keyBindings: DEFAULT_KEY_BINDINGS,
   money: 195,
   upgrades: { sturdy: 2, spring: 1, wheels: 0 },
+  p2Money: 80,
+  p2Upgrades: { sturdy: 0, spring: 1, wheels: 1 },
+  botEconomies: {
+    'bot-1': { money: 25, upgrades: { sturdy: 1, spring: 0, wheels: 0 } },
+    'bot-2': { money: 50, upgrades: { sturdy: 0, spring: 0, wheels: 1 } },
+    'bot-3': { money: 10, upgrades: { sturdy: 0, spring: 1, wheels: 0 } },
+  },
 };
 
 describe('saved game', () => {
@@ -85,6 +92,24 @@ describe('saved game', () => {
       version: 2,
       bestLapsMs: { snack: 15_000 },
       muted: false,
+    });
+  });
+
+  it('ignores malformed p2 wallet and bot economies while keeping valid fields', () => {
+    stored = JSON.stringify({
+      version: 2,
+      bestLapsMs: { snack: 15_000 },
+      muted: false,
+      money: 100,
+      p2Money: -20,
+      p2Upgrades: { sturdy: 'bad' },
+      botEconomies: { 'bot-1': { money: 'oops' } },
+    });
+    expect(loadSave()).toEqual({
+      version: 2,
+      bestLapsMs: { snack: 15_000 },
+      muted: false,
+      money: 100,
     });
   });
 
