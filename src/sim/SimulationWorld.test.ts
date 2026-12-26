@@ -357,7 +357,7 @@ describe('SimulationWorld', () => {
       let minHp = car.hp;
       let rescuedAfterZero = false;
       let wasZeroHeld = false;
-      for (let i = 0; i < 60 * 60 && !rescuedAfterZero; i += 1) {
+      for (let i = 0; i < 60 * 95 && !rescuedAfterZero; i += 1) {
         const prevHeld = car.isHeld;
         const input =
           car.speed >= 13 && i % 70 < 22

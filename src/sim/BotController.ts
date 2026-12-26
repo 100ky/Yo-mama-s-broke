@@ -33,8 +33,8 @@ const HOLD_THROTTLE = 0.25;
  * Bots do not wait for rivals ahead; when behind they push a little harder
  * [m/s per metre].
  */
-const HURRY_PER_METRE = 0.22;
-const HURRY_LIMIT = 5;
+const HURRY_PER_METRE = 0.16;
+const HURRY_LIMIT = 4.0;
 const COOL_DOWN_PACE = 17;
 
 /** Slower cars might fall short, so nobody dawdles this close to a jump [m]. */
@@ -67,9 +67,9 @@ const RATTLE_TICKS = 22;
 const RATTLE_STEER = 0.35;
 
 /** Human-like mistake parameters. */
-const MISTAKE_CHECK_INTERVAL = 24;
-const MISTAKE_COOLDOWN_MIN = 150;
-const MISTAKE_COOLDOWN_MAX = 290;
+const MISTAKE_CHECK_INTERVAL = 18;
+const MISTAKE_COOLDOWN_MIN = 95;
+const MISTAKE_COOLDOWN_MAX = 185;
 const BEND_CURVATURE = 0.04;
 const JUMP_MISTAKE_MIN_DIST = 12;
 const JUMP_MISTAKE_MAX_DIST = 26;
@@ -192,7 +192,9 @@ export class BotController {
     const rammingTarget =
       this.ramTicks > 0 && this.ramTarget >= 0 ? cars[this.ramTarget] : null;
     // Dodge physical chicane-block obstacles ahead
-    const dodgeLane = !hasFinished ? this.findAheadObstacle(car, lane) : null;
+    const dodgeLane = !hasFinished
+      ? this.findAheadObstacle(car, lane, clumsiness)
+      : null;
     if (dodgeLane !== null) {
       this.clearRam();
       this.clearMistake();
@@ -240,6 +242,12 @@ export class BotController {
       laneStep = Math.max(laneStep, 0.14);
     }
 
+    if (!isNearJump) {
+      pace = Math.max(
+        12,
+        pace - Math.min(3.5, Math.abs(sample.curvature) * 32),
+      );
+    }
     if (isNearJump && this.mistake !== 'bad-jump') {
       pace = Math.max(pace, JUMP_PACE);
     }
@@ -255,15 +263,17 @@ export class BotController {
     let throttle = Math.max(0, Math.min(1, pace - car.speed + HOLD_THROTTLE));
 
     if (this.mistake === 'wide') {
-      steer *= 0.55;
+      steer *= 0.32;
+      throttle *= 0.72;
     } else if (this.mistake === 'overdrift') {
       drift = true;
+      throttle *= 0.65;
       steer = clamp(
-        steer + this.mistakeSide * 0.42 * Math.sin(this.mistakeTicks * 0.25),
+        steer + this.mistakeSide * 0.58 * Math.sin(this.mistakeTicks * 0.25),
         1,
       );
     } else if (this.mistake === 'hesitate') {
-      throttle = this.mistakeTicks > this.mistakeHalf ? -0.2 : 0;
+      throttle = this.mistakeTicks > this.mistakeHalf ? -0.35 : 0.15;
     } else if (this.mistake === 'bad-jump') {
       steer = clamp(steer + this.mistakeSide * 0.25, 1);
     }
@@ -536,35 +546,35 @@ export class BotController {
       cooldownScale;
 
     if (Math.abs(sample.curvature) > BEND_CURVATURE) {
-      if (this.prng.next() < clumsiness * 0.24) {
+      if (this.prng.next() < clumsiness * 0.36) {
         if (this.prng.next() < 0.65) {
           this.startMistake(
             'wide',
-            this.prng.range(34, 52),
+            this.prng.range(42, 64),
             -Math.sign(sample.curvature),
             nextCooldown,
           );
         } else {
           this.startMistake(
             'overdrift',
-            this.prng.range(28, 44),
+            this.prng.range(36, 56),
             Math.sign(sample.curvature) || 1,
             nextCooldown,
           );
         }
       }
-    } else if (this.prng.next() < clumsiness * 0.08) {
+    } else if (this.prng.next() < clumsiness * 0.14) {
       if (this.prng.next() < 0.55) {
         this.startMistake(
           'overdrift',
-          this.prng.range(28, 44),
+          this.prng.range(34, 52),
           this.prng.next() < 0.5 ? -1 : 1,
           nextCooldown,
         );
       } else {
         this.startMistake(
           'hesitate',
-          this.prng.range(22, 36),
+          this.prng.range(32, 50),
           this.prng.next() < 0.5 ? -1 : 1,
           nextCooldown,
         );
@@ -590,8 +600,9 @@ export class BotController {
   private findAheadObstacle(
     car: CarSnapshot,
     currentLane: number,
+    clumsiness = 0,
   ): number | null {
-    let bestAhead = 26;
+    let bestAhead = 26 - clumsiness * 8;
     let dodgeLane: number | null = null;
     const edge = this.track.roadHalfWidth - 1.35;
     for (const obs of this.track.obstacles) {

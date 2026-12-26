@@ -407,7 +407,7 @@ export class SimulationWorld {
     }
 
     // Scatter random screws and nuts along drivable sections
-    const sparePartCount = Math.max(SPARE_PART_COUNT, Math.round(length / 38));
+    const sparePartCount = Math.max(SPARE_PART_COUNT, Math.round(length / 48));
     const maxLateral = Math.max(1, roadHalfWidth - 1.4);
     const chosenDistances: number[] = [];
     let attempts = 0;

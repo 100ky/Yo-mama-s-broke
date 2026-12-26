@@ -31,9 +31,9 @@ export const TOYS: readonly ToyDefinition[] = [
 
 /** From the front of the grid to the back. */
 const BOTS: readonly BotSkill[] = [
-  { pace: 25.4, lane: -2, aggression: 0.75, clumsiness: 0.55 },
-  { pace: 26.6, lane: 2, aggression: 0.6, clumsiness: 0.75 },
-  { pace: 27.6, lane: 0, aggression: 0.9, clumsiness: 0.45 },
+  { pace: 20.5, lane: -2, aggression: 0.45, clumsiness: 0.8 },
+  { pace: 22.0, lane: 2, aggression: 0.55, clumsiness: 0.7 },
+  { pace: 23.4, lane: 0, aggression: 0.75, clumsiness: 0.55 },
 ];
 
 /**
