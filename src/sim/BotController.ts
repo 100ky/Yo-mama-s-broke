@@ -1,10 +1,17 @@
 import { createPrng, type Prng } from './prng';
-import { locateOnTrack, offsetFromCentre, type Track } from './track';
+import {
+  locateOnTrack,
+  offsetFromCentre,
+  type Track,
+  type TrackSample,
+} from './track';
 import {
   type CarInput,
   type CarSnapshot,
   countBrokenParts,
+  FIXED_DT,
   type PickupSnapshot,
+  type Vec3,
   type WorldSnapshot,
 } from './types';
 
@@ -24,6 +31,8 @@ type MistakeKind = 'wide' | 'overdrift' | 'hesitate' | 'bad-jump';
 const STEER_GAIN = 3;
 /** The steering target lies this far ahead [m]. */
 const AIM_DISTANCE = 10;
+/** It comes closer in front of an obstacle, but only up to here [m]. */
+const MIN_AIM_DISTANCE = 4;
 /** Direction error that is worth a drift [rad]. */
 const DRIFT_ERROR = 0.35;
 /** Throttle that only makes up for the drag. */
@@ -97,6 +106,7 @@ export class BotController {
   private moodTicks = 0;
   private stuckTicks = 0;
   private reverseTicks = 0;
+  private lastPosition: Vec3 | null = null;
 
   private ramTarget = -1;
   private ramTicks = 0;
@@ -137,6 +147,7 @@ export class BotController {
   /** Call once per tick. */
   drive({ race, cars, pickups }: WorldSnapshot): CarInput {
     const car = cars[this.index];
+    const isRollingBack = this.isRollingBack(car);
     if (race.countdownTicks > 0 || car.isHeld) {
       this.lane = car.lateral;
       this.stuckTicks = 0;
@@ -152,9 +163,7 @@ export class BotController {
     this.changeMood(clumsiness);
     this.updateRattle(car, aggression, clumsiness);
 
-    const { samples, spacing } = this.track;
-    const aimAt = this.wrap(car.progress + AIM_DISTANCE);
-    const sample = samples[Math.floor(aimAt / spacing) % samples.length];
+    const sample = this.sampleAhead(car, AIM_DISTANCE);
 
     let pace = this.skill.pace + this.paceMood;
     if (hasFinished) {
@@ -192,13 +201,11 @@ export class BotController {
     const rammingTarget =
       this.ramTicks > 0 && this.ramTarget >= 0 ? cars[this.ramTarget] : null;
     // Dodge physical chicane-block obstacles ahead
-    const dodgeLane = !hasFinished
-      ? this.findAheadObstacle(car, lane, clumsiness)
-      : null;
-    if (dodgeLane !== null) {
+    const dodge = this.findAheadObstacle(car, lane, clumsiness);
+    if (dodge) {
       this.clearRam();
       this.clearMistake();
-      lane = dodgeLane;
+      lane = dodge.lane;
       laneStep = 0.24;
     } else if (rammingTarget) {
       lane = clamp(rammingTarget.lateral, this.track.roadHalfWidth - 0.6);
@@ -253,7 +260,10 @@ export class BotController {
     }
     this.lane += clamp(lane - this.lane, laneStep);
 
-    const target = offsetFromCentre(sample, this.lane);
+    const target = offsetFromCentre(
+      dodge ? this.sampleAhead(car, dodge.aimDistance) : sample,
+      this.lane,
+    );
     const turn =
       Math.atan2(car.position.x - target.x, car.position.z - target.z) -
       car.yaw;
@@ -282,10 +292,13 @@ export class BotController {
       steer = clamp(steer + this.rattleSteer, 1);
     }
 
+    // The wheels turn a car the other way until it has stopped rolling back
+    if (isRollingBack) steer = -steer;
+
     if (this.isBackingAway(car)) {
       this.clearMistake();
       this.clearRam();
-      return { throttle: -1, steer: -steer, drift: false, useItem: false };
+      return { throttle: -1, steer, drift: false, useItem: false };
     }
     const useItem =
       !hasFinished &&
@@ -597,13 +610,15 @@ export class BotController {
     this.clearRam();
   }
 
+  /** Lane past the nearest obstacle in the way and how far ahead to aim at it. */
   private findAheadObstacle(
     car: CarSnapshot,
     currentLane: number,
     clumsiness = 0,
-  ): number | null {
+  ): { lane: number; aimDistance: number } | null {
     let bestAhead = 26 - clumsiness * 8;
     let dodgeLane: number | null = null;
+    let aimDistance = AIM_DISTANCE;
     const edge = this.track.roadHalfWidth - 1.35;
     for (const obs of this.track.obstacles) {
       const ahead = this.wrap(obs.distance - car.progress);
@@ -614,6 +629,8 @@ export class BotController {
         Math.abs(car.lateral - obs.lateral) < obs.halfWidth + 1.35
       ) {
         bestAhead = ahead;
+        // A metre in front of it, so that the car is past its corner in time
+        aimDistance = ahead - obs.halfDepth - 1;
         const rightLane = obs.lateral + obs.halfWidth + 1.65;
         const leftLane = obs.lateral - obs.halfWidth - 1.65;
         const canRight = rightLane <= edge;
@@ -633,7 +650,20 @@ export class BotController {
         }
       }
     }
-    return dodgeLane;
+    if (dodgeLane === null) return null;
+    return {
+      lane: dodgeLane,
+      aimDistance: Math.max(
+        MIN_AIM_DISTANCE,
+        Math.min(AIM_DISTANCE, aimDistance),
+      ),
+    };
+  }
+
+  private sampleAhead(car: CarSnapshot, distance: number): TrackSample {
+    const { samples, spacing } = this.track;
+    const at = this.wrap(car.progress + distance);
+    return samples[Math.floor(at / spacing) % samples.length];
   }
 
   private wrap(distance: number): number {
@@ -689,6 +719,15 @@ export class BotController {
     return Math.abs(left - car.lateral) < Math.abs(right - car.lateral)
       ? left
       : right;
+  }
+
+  /** At more than 0.5 m/s, which is when its wheels start to steer in reverse. */
+  private isRollingBack({ position, yaw }: CarSnapshot): boolean {
+    const { x, z } = this.lastPosition ?? position;
+    this.lastPosition = position;
+    const back =
+      (position.x - x) * Math.sin(yaw) + (position.z - z) * Math.cos(yaw);
+    return back > 0.5 * FIXED_DT;
   }
 
   private isBackingAway(car: CarSnapshot): boolean {

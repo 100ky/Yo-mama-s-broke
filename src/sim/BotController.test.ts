@@ -1,8 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { BotController } from './BotController';
+import { MAX_TRACK_MODS } from './makeWay';
 import { SimulationWorld } from './SimulationWorld';
-import { createTrack } from './track';
-import { LIVING_ROOM_TRACK } from './tracks';
+import { createTrack, type TrackDefinition } from './track';
+import {
+  AQUARIUM_TRACK,
+  LIVING_ROOM_TRACK,
+  SNACK_TRACK,
+  TRACKS,
+} from './tracks';
 import type { CarInput, WorldSnapshot } from './types';
 
 const track = createTrack({ ...LIVING_ROOM_TRACK, laps: 1 });
@@ -12,12 +18,14 @@ const BOT = 1;
 
 type Driver = (snapshot: WorldSnapshot) => CarInput;
 
-/** Drives the rival and the bot until the callback has seen enough. */
+/** Drives all cars until the callback has seen enough. */
 async function race(
-  drivers: readonly [rival: Driver, bot: Driver],
+  drivers: readonly Driver[],
   isOver: (snapshot: WorldSnapshot) => boolean,
+  onTrack = track,
 ): Promise<WorldSnapshot> {
-  const world = await SimulationWorld.create(track, ['rival', 'bot']);
+  const ids = drivers.map((_, i) => `car-${i}`);
+  const world = await SimulationWorld.create(onTrack, ids);
   try {
     let latest = world.getSnapshot();
     while (!isOver(latest) && latest.race.timeMs < 60_000) {
@@ -202,5 +210,91 @@ describe('BotController', () => {
     expect(clumsy.lapMs).toBeGreaterThan(0);
     expect(clumsy.maxImpact).toBeGreaterThan(0.5);
     expect(clumsy.lapMs).toBeGreaterThan(clean.lapMs);
+  });
+});
+
+describe('BotController around obstacles', () => {
+  const withChicanes = (definition: TrackDefinition, zones: number[]) =>
+    createTrack({
+      ...definition,
+      laps: 1,
+      mods: zones.map((zoneIndex) => ({ kind: 'chicane-blocks', zoneIndex })),
+    });
+
+  it.each(TRACKS)(
+    'weaves through a chicane in every zone of $name',
+    async (definition) => {
+      const zones = Array.from({ length: MAX_TRACK_MODS }, (_, i) => i);
+      const onTrack = withChicanes(definition, zones);
+      const bot = new BotController(onTrack, { pace: 24, lane: 0 }, 5, 0, []);
+      let hardest = 0;
+      const { cars } = await race(
+        [
+          (snapshot) => {
+            const [{ impact, progress }] = snapshot.cars;
+            const isBeside = onTrack.obstacles.some(
+              ({ distance }) => Math.abs(distance - progress) < 5,
+            );
+            if (isBeside) hardest = Math.max(hardest, impact);
+            return bot.drive(snapshot);
+          },
+        ],
+        ({ cars: [car] }) => car.lapTimesMs.length === 1,
+        onTrack,
+      );
+      expect(cars[0].lapTimesMs).toHaveLength(1);
+      expect(hardest).toBeLessThan(1);
+    },
+  );
+
+  it.each([
+    { name: 'Svačina', definition: SNACK_TRACK, zone: 4 },
+    { name: 'Akvárium', definition: AQUARIUM_TRACK, zone: 3 },
+    { name: 'Obývák', definition: LIVING_ROOM_TRACK, zone: 1 },
+  ])(
+    'soon gets past a block on $name that it has run into',
+    async ({ definition, zone }) => {
+      const onTrack = withChicanes(definition, [zone]);
+      const block = onTrack.obstacles[onTrack.obstacles.length - 1];
+      const bot = new BotController(onTrack, { pace: 22, lane: 0 }, 5, 0, []);
+      const blind = new BotController(
+        { ...onTrack, obstacles: [] },
+        { pace: 20, lane: block.lateral },
+        5,
+        0,
+        [],
+      );
+      let crashedAt = Number.POSITIVE_INFINITY;
+      const { cars, race: result } = await race(
+        [
+          (snapshot) => {
+            const { timeMs } = snapshot.race;
+            if (timeMs > 2000 && snapshot.cars[0].speed < 1) {
+              crashedAt = Math.min(crashedAt, timeMs);
+            }
+            return (timeMs < crashedAt ? blind : bot).drive(snapshot);
+          },
+        ],
+        ({ cars: [car] }) => car.progress > block.distance + 3,
+        onTrack,
+      );
+      expect(cars[0].progress).toBeGreaterThan(block.distance + 3);
+      expect(result.timeMs - crashedAt).toBeGreaterThan(0);
+      expect(result.timeMs - crashedAt).toBeLessThan(4000);
+    },
+  );
+
+  it('still drives around them after the finish', async () => {
+    const onTrack = createTrack({ ...AQUARIUM_TRACK, laps: 1 });
+    const bot = new BotController(onTrack, { pace: 24, lane: -2 }, 5, 0, []);
+    const lastOne = Math.max(...onTrack.obstacles.map((o) => o.distance));
+    const secondTime = onTrack.length + lastOne + 3;
+    const { cars } = await race(
+      [(snapshot) => bot.drive(snapshot)],
+      ({ cars: [car] }) => car.progress > secondTime,
+      onTrack,
+    );
+    expect(cars[0].lapTimesMs).toHaveLength(1);
+    expect(cars[0].progress).toBeGreaterThan(secondTime);
   });
 });
