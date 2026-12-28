@@ -12,6 +12,7 @@ import {
   type WorldSnapshot,
 } from '../sim/types';
 import { getRacerUpgrades, useGameStore } from '../store/gameStore';
+import { AdaptiveQuality } from './AdaptiveQuality';
 import { ChaseCamera } from './ChaseCamera';
 import type { RoomLighting } from './rooms/Room';
 import { Stage } from './Stage';
@@ -27,10 +28,6 @@ const SUN_OFFSET = new THREE.Vector3(72, 120, 30);
 const CLEAR_HAZE = new THREE.Fog(0xd2b98e, 60, 420);
 const MAX_DPR_TOUCH = 1.5;
 const MAX_DPR_DESKTOP = 2.0;
-const DPR_STEPS = [0.6, 0.72, 0.85, 1.0, 1.25, 1.5, 2.0] as const;
-const QUALITY_DOWNGRADE_MS = 1000;
-const QUALITY_UPGRADE_MS = 4000;
-const QUALITY_WARMUP_MS = 1500;
 const SOFTWARE_GPU_PATTERN = /swiftshader|llvmpipe|software|basic render|warp/i;
 
 /** Detects CPU-emulated WebGL rasterizers without keeping a second context alive. */
@@ -123,16 +120,9 @@ export class GameEngine {
   private checkpointLeaders: (string | null)[] = [];
   private readonly rescuedCarIds = new Set<string>();
   private prevPhase = useGameStore.getState().phase;
-  private frameTimeAvgMs = 16.67;
-  private currentDpr = 1;
-  private maxDpr = 1.5;
-  private readonly isSoftwareGpu: boolean;
-  /** 0 = shadows every frame, 1 = every 2nd frame (single view), 2 = off. */
-  private qualityTier: 0 | 1 | 2;
+  private readonly quality: AdaptiveQuality;
   private shadowsEnabled: boolean;
   private frameCount = 0;
-  private lastQualityChangeMs = 0;
-  private warmupUntilMs = 0;
   private initialized = false;
   private disposed = false;
 
@@ -148,19 +138,15 @@ export class GameEngine {
     this.inputManager = inputManager;
     this.audio = audio;
 
-    this.maxDpr = readMaxDpr();
-    this.isSoftwareGpu = detectSoftwareWebGL();
-    this.shadowsEnabled = !this.isSoftwareGpu;
-    this.qualityTier = this.isSoftwareGpu ? 2 : 0;
-    this.currentDpr = this.isSoftwareGpu
-      ? Math.min(this.maxDpr, 0.7)
-      : this.maxDpr;
+    const isSoftwareGpu = detectSoftwareWebGL();
+    this.quality = new AdaptiveQuality(readMaxDpr(), isSoftwareGpu);
+    this.shadowsEnabled = this.quality.hasShadows;
 
     this.renderer = new THREE.WebGLRenderer({
-      antialias: !this.isSoftwareGpu,
+      antialias: !isSoftwareGpu,
       powerPreference: 'high-performance',
     });
-    this.renderer.setPixelRatio(this.currentDpr);
+    this.renderer.setPixelRatio(this.quality.dpr);
     this.renderer.setSize(host.clientWidth, host.clientHeight);
     this.renderer.shadowMap.enabled = this.shadowsEnabled;
     this.renderer.shadowMap.autoUpdate = false;
@@ -206,16 +192,8 @@ export class GameEngine {
     this.handleResize = () => {
       const width = this.host.clientWidth;
       const height = Math.max(1, this.host.clientHeight);
-      const maxDpr = readMaxDpr();
-      // Full quality follows the window to a sharper monitor, a lowered DPR stays
-      this.currentDpr =
-        this.qualityTier === 0 &&
-        !this.isSoftwareGpu &&
-        this.currentDpr === this.maxDpr
-          ? maxDpr
-          : Math.min(this.currentDpr, maxDpr);
-      this.maxDpr = maxDpr;
-      this.renderer.setPixelRatio(this.currentDpr);
+      this.quality.setMaxDpr(readMaxDpr());
+      this.renderer.setPixelRatio(this.quality.dpr);
       this.renderer.setSize(width, height);
       this.setCameraAspect(this.chase.camera, width / height);
       this.setCameraAspect(this.secondChase.camera, width / height);
@@ -229,7 +207,7 @@ export class GameEngine {
         if (phase === 'racing') togglePause();
       } else if (this.initialized && !this.disposed) {
         this.lastFrameTimeMs = performance.now();
-        this.warmupUntilMs = this.lastFrameTimeMs + QUALITY_WARMUP_MS;
+        this.quality.warmUp(this.lastFrameTimeMs);
         this.startLoop();
       }
     };
@@ -250,7 +228,7 @@ export class GameEngine {
     this.haze.far = CLEAR_HAZE.far;
     this.chase.cut();
     this.secondChase.cut();
-    this.warmupUntilMs = performance.now() + QUALITY_WARMUP_MS;
+    this.quality.warmUp(performance.now());
     if (this.shadowsEnabled) {
       this.renderer.shadowMap.needsUpdate = true;
     }
@@ -268,7 +246,7 @@ export class GameEngine {
     this.initialized = true;
     this.lastFrameTimeMs = performance.now();
     this.lastTelemetryMs = this.lastFrameTimeMs;
-    this.warmupUntilMs = this.lastFrameTimeMs + QUALITY_WARMUP_MS;
+    this.quality.warmUp(this.lastFrameTimeMs);
     this.startLoop();
   }
 
@@ -314,12 +292,7 @@ export class GameEngine {
     const rawDtSec = Math.max(0, (nowMs - this.lastFrameTimeMs) / 1000);
     this.lastFrameTimeMs = nowMs;
 
-    // Track rolling frame time for hysteresis-gated adaptive quality
-    const rawFrameMs = rawDtSec * 1000;
-    if (rawFrameMs > 0 && rawFrameMs < 200) {
-      this.frameTimeAvgMs = this.frameTimeAvgMs * 0.92 + rawFrameMs * 0.08;
-      this.adaptQuality(nowMs);
-    }
+    if (this.quality.addFrame(rawDtSec * 1000, nowMs)) this.applyQuality();
     this.frameCount += 1;
 
     const state = useGameStore.getState();
@@ -533,7 +506,7 @@ export class GameEngine {
       }
       const updateShadow =
         this.shadowsEnabled &&
-        (this.qualityTier === 0 || this.frameCount % 2 === 0);
+        (this.quality.tier === 0 || this.frameCount % 2 === 0);
       if (updateShadow) {
         this.aimSun(this.shadowFocus);
         this.renderer.shadowMap.needsUpdate = true;
@@ -555,84 +528,10 @@ export class GameEngine {
     this.stats?.update();
   }
 
-  private adaptQuality(nowMs: number): void {
-    if (nowMs < this.warmupUntilMs) return;
-
-    if (
-      this.frameTimeAvgMs > 22 &&
-      nowMs - this.lastQualityChangeMs >= QUALITY_DOWNGRADE_MS
-    ) {
-      let changed = false;
-      if (this.currentDpr > 1.01) {
-        let next = 1.0;
-        for (const step of DPR_STEPS) {
-          if (step < this.currentDpr - 0.01) next = step;
-        }
-        changed = this.applyDpr(Math.max(1.0, next));
-      } else if (this.qualityTier === 0 && this.frameTimeAvgMs > 24) {
-        this.qualityTier = 1;
-        changed = true;
-      } else if (this.currentDpr > 0.73) {
-        let next = 0.72;
-        for (const step of DPR_STEPS) {
-          if (step < this.currentDpr - 0.01) next = step;
-        }
-        changed = this.applyDpr(Math.max(0.72, next));
-      } else if (this.qualityTier < 2 && this.frameTimeAvgMs > 30) {
-        this.qualityTier = 2;
-        this.setShadowsEnabled(false);
-        changed = true;
-      } else if (this.currentDpr > 0.61 && this.frameTimeAvgMs > 28) {
-        changed = this.applyDpr(0.6);
-      }
-      if (changed) this.lastQualityChangeMs = nowMs;
-      return;
-    }
-
-    if (
-      !this.isSoftwareGpu &&
-      this.frameTimeAvgMs < 13.5 &&
-      nowMs - this.lastQualityChangeMs >= QUALITY_UPGRADE_MS
-    ) {
-      let changed = false;
-      const baseMax = Math.min(1.0, this.maxDpr);
-      if (this.currentDpr < 0.71) {
-        changed = this.applyDpr(Math.min(0.72, this.maxDpr));
-      } else if (this.qualityTier === 2) {
-        this.qualityTier = 1;
-        this.setShadowsEnabled(true);
-        changed = true;
-      } else if (this.currentDpr < baseMax - 0.01) {
-        let next = baseMax;
-        for (const step of DPR_STEPS) {
-          if (step > this.currentDpr + 0.01) {
-            next = Math.min(baseMax, step);
-            break;
-          }
-        }
-        changed = this.applyDpr(next);
-      } else if (this.qualityTier === 1) {
-        this.qualityTier = 0;
-        changed = true;
-      } else if (this.currentDpr < this.maxDpr - 0.01) {
-        let next = this.maxDpr;
-        for (const step of DPR_STEPS) {
-          if (step > this.currentDpr + 0.01) {
-            next = Math.min(this.maxDpr, step);
-            break;
-          }
-        }
-        changed = this.applyDpr(next);
-      }
-      if (changed) this.lastQualityChangeMs = nowMs;
-    }
-  }
-
-  private applyDpr(next: number): boolean {
-    if (Math.abs(next - this.currentDpr) <= 0.005) return false;
-    this.currentDpr = next;
-    this.renderer.setPixelRatio(next);
-    return true;
+  private applyQuality(): void {
+    const { dpr, hasShadows } = this.quality;
+    if (dpr !== this.renderer.getPixelRatio()) this.renderer.setPixelRatio(dpr);
+    this.setShadowsEnabled(hasShadows);
   }
 
   private setShadowsEnabled(enabled: boolean): void {
@@ -788,7 +687,7 @@ export class GameEngine {
     store.setTelemetry({
       speedKmh: Math.round(car.speed * 3.6),
       isDrifting: car.isDrifting,
-      fps: Math.round(1000 / Math.max(1, this.frameTimeAvgMs)),
+      fps: Math.round(1000 / Math.max(1, this.quality.frameMs)),
       countdown,
       lapTimeMs,
       place: car.place,

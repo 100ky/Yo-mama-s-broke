@@ -53,7 +53,9 @@ export class Stage {
     this.track = createTrack(definition);
     this.racerUpgrades = racerUpgrades;
     const builds = racerUpgrades.map(buildFromUpgrades);
-    this.session = new LocalSession(this.track, racers, 1, builds);
+    // The simulation is deterministic, so chance has to come from outside of it
+    const seed = Math.floor(Math.random() * 2 ** 32);
+    this.session = new LocalSession(this.track, racers, seed, builds);
     this.playerIndices = racers.flatMap(({ bot }, i) => (bot ? [] : [i]));
     this.playerIndex = this.playerIndices[0];
     this.slotKey = racers.map(({ id }) => id).join(',');

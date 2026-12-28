@@ -240,7 +240,7 @@ export function RaceResults() {
       aria-label="Výsledky závodu"
       className="p-safe absolute inset-0 flex items-center justify-center gap-6 bg-slate-950/45 portrait:flex-col"
     >
-      <div className="receipt relative w-80 bg-zinc-50 px-6 py-5 font-mono text-sm text-zinc-800">
+      <div className="receipt relative w-xs bg-zinc-50 px-6 py-5 font-mono text-sm text-zinc-800">
         <h2 className="text-center text-base font-bold">Yo Mama's Broke</h2>
         <p className="text-center">Trať {trackName}</p>
 
@@ -359,7 +359,7 @@ export function RaceResults() {
         </div>
 
         {isNewRecord ? (
-          <p className="stamp mx-auto mt-2 -mb-2 w-max rounded-md border-4 border-red-600/85 px-3 py-1 font-sans text-2xl font-black text-red-600/85">
+          <p className="stamp mx-auto mt-2 -mb-2 w-max rounded-md border-4 border-red-600/85 px-3 py-1 font-sans text-2xl font-black text-red-600/85 low:mb-1">
             Nový rekord
           </p>
         ) : (

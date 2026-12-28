@@ -175,10 +175,13 @@ export function MainMenu({ onStart }: MainMenuProps) {
         className="leaflet text-ink"
       >
         <header className="flex items-start justify-between gap-[0.8em]">
-          <h1 className="misprint shrink-0 font-toy text-[3.4em] leading-none whitespace-nowrap roomy:text-[4.8em] roomy:leading-[0.95]">
-            Yo Mama's <br className="hidden roomy:block" />
-            Broke
-          </h1>
+          {/* On phones the money is on the same line, the title gets what is left */}
+          <div className="@container min-w-0 flex-1 roomy:@container-normal roomy:flex-none">
+            <h1 className="misprint font-toy text-[min(3.4em,9.1cqi)] leading-none whitespace-nowrap roomy:text-[4.8em] roomy:leading-[0.95]">
+              Yo Mama's <br className="hidden roomy:block" />
+              Broke
+            </h1>
+          </div>
           <div className="flex min-w-0 flex-col items-end gap-[0.35em]">
             <div className="flex items-center gap-[0.55em]">
               <button

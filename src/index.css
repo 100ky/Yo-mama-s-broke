@@ -21,6 +21,9 @@
 /* The leaflet is large enough for a big title and small print, unlike on phones */
 @custom-variant roomy (@media (orientation: landscape) and (min-height: 35rem));
 
+/* Phones on their side are lower than a receipt in its full size */
+@custom-variant low (@media (height < 35rem));
+
 @layer base {
   html,
   body,
@@ -191,12 +194,29 @@
 
   /* Serrated edges of paper torn off a till, revealed line by line */
   .receipt {
+    max-height: 100%;
+    overflow-y: auto;
     mask:
       conic-gradient(from 135deg at top, #0000, #000 1deg 89deg, #0000 90deg)
       top / 12px 51% repeat-x,
       conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg)
       bottom / 12px 51% repeat-x;
     animation: receipt-print 0.9s steps(12);
+
+    /* Smaller print and gaps, so that all of it can be seen at once */
+    @variant low {
+      --spacing: 0.5dvh;
+      --text-xs: 0.6875rem;
+      --text-xs--line-height: 1.2;
+      --text-sm: 0.75rem;
+      --text-sm--line-height: 1.2;
+      --text-base: 0.875rem;
+      --text-base--line-height: 1.2;
+      --text-xl: 1rem;
+      --text-xl--line-height: 1.2;
+      --text-2xl: 1.125rem;
+      --text-2xl--line-height: 1.2;
+    }
   }
 
   .stamp {

@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
+import { BotController } from './BotController';
+import { MAX_TRACK_MODS } from './makeWay';
 import { createPrng } from './prng';
 import { SimulationWorld } from './SimulationWorld';
-import { createTrack, offsetFromCentre } from './track';
+import {
+  createTrack,
+  offsetFromCentre,
+  type TrackDefinition,
+  type TrackObstaclePlacement,
+} from './track';
 import {
   AQUARIUM_TRACK,
   LIVING_ROOM_TRACK,
@@ -9,13 +16,19 @@ import {
   TRACKS,
 } from './tracks';
 import {
+  type CarInput,
   type CarSnapshot,
   COUNTDOWN_TICKS,
   countBrokenParts,
   WINDING_TICKS,
   type WorldSnapshot,
 } from './types';
-import { buildFromUpgrades, DEFAULT_UPGRADES } from './upgrades';
+import {
+  buildFromUpgrades,
+  type CarBuild,
+  DEFAULT_UPGRADES,
+  STANDARD_BUILD,
+} from './upgrades';
 
 const track = createTrack(LIVING_ROOM_TRACK);
 const sprint = createTrack({ ...LIVING_ROOM_TRACK, laps: 1 });
@@ -42,6 +55,14 @@ function skipCountdown(world: SimulationWorld): WorldSnapshot {
     latest = world.step(inputs);
   }
   return latest;
+}
+
+/** A jar around a place on the first straight of the living room. */
+function jarAt({ x, z }: { x: number; z: number }): TrackObstaclePlacement {
+  // Obstacles stand on the last sample before their place; cars go towards -x
+  const place = { x: x - 1, z };
+  const size = { halfWidth: 1.3, halfDepth: 1.3, height: 4 };
+  return { ...place, ...size, kind: 'pickle-jar' };
 }
 
 /** Flat-out driver that aims at a point ahead and drifts through sharp bends. */
@@ -208,6 +229,25 @@ describe('SimulationWorld', () => {
     } finally {
       world.dispose();
     }
+  });
+
+  it('lets a car drive out of an obstacle that it got into', async () => {
+    let [x, z] = [0, 0];
+    await withWorld((world) => {
+      ({ x, z } = skipCountdown(world).cars[0].position);
+    });
+    const obstacles = [jarAt({ x, z: z + 0.8 })];
+    await withWorld(
+      (world) => {
+        let [car] = skipCountdown(world).cars;
+        for (let i = 0; i < 120; i += 1) {
+          [car] = world.step([FULL_THROTTLE]).cars;
+        }
+        expect(car.speed).toBeGreaterThan(12);
+      },
+      ['solo'],
+      createTrack({ ...LIVING_ROOM_TRACK, obstacles }),
+    );
   });
 
   it('boost pads push cars well above normal max speed', async () => {
@@ -486,6 +526,129 @@ describe.each([SNACK_TRACK, AQUARIUM_TRACK])(
     });
   },
 );
+
+describe('a hand with a broken-down car', () => {
+  /** Falls apart after a second of driving, about 10 m behind the start line. */
+  const WRECK: CarBuild = { ...STANDARD_BUILD, wearPerSecond: 0.125, maxHp: 1 };
+
+  /** The cars when the hand lets go of them, and when they are on their way. */
+  async function breakDown(
+    definition: Partial<TrackDefinition>,
+    carIds = ['wreck'],
+  ) {
+    const onTrack = createTrack({ ...LIVING_ROOM_TRACK, ...definition });
+    const builds = carIds.map(() => WRECK);
+    const world = await SimulationWorld.create(onTrack, carIds, 1, builds);
+    try {
+      let { cars } = skipCountdown(world);
+      const step = (input: CarInput, isOver: () => boolean) => {
+        for (let i = 0; i < 300 && !isOver(); i += 1) {
+          cars = world.step(cars.map(() => input)).cars;
+        }
+        return cars;
+      };
+      step(FULL_THROTTLE, () => cars.every(({ isHeld }) => isHeld));
+      const spots = step(IDLE, () => cars.every(({ isHeld }) => !isHeld));
+      const later = step(FULL_THROTTLE, () =>
+        cars.every(({ speed }) => speed > 12),
+      );
+      return { spots, later, onTrack };
+    } finally {
+      world.dispose();
+    }
+  }
+
+  it('puts it next to an obstacle, not into it', async () => {
+    const [spot] = (await breakDown({ obstacles: [] })).spots;
+    const { spots, later } = await breakDown({
+      obstacles: [jarAt(spot.position)],
+    });
+    expect(Math.abs(spots[0].lateral - spot.lateral)).toBeGreaterThan(3);
+    expect(later[0].speed).toBeGreaterThan(12);
+  });
+
+  it('goes further where obstacles block both sides of the road', async () => {
+    const { spots, onTrack } = await breakDown({ obstacles: [] });
+    const [{ progress }] = spots;
+    const sample = onTrack.samples[Math.round(progress / onTrack.spacing)];
+    const { spots: next, later } = await breakDown({
+      obstacles: [-2.3, 2.3].map((lateral) =>
+        jarAt(offsetFromCentre(sample, lateral)),
+      ),
+    });
+    expect(next[0].progress).toBeGreaterThan(progress + 2);
+    expect(Math.abs(next[0].lateral)).toBeLessThan(onTrack.roadHalfWidth);
+    expect(later[0].speed).toBeGreaterThan(12);
+  });
+
+  it('puts two cars behind each other where only one side is free', async () => {
+    const [spot] = (await breakDown({ obstacles: [] })).spots;
+    const { spots, later } = await breakDown(
+      { obstacles: [jarAt(spot.position)] },
+      ['first', 'second'],
+    );
+    const [a, b] = spots.map(({ position }) => position);
+    expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeGreaterThan(2.7);
+    for (const { speed } of later) expect(speed).toBeGreaterThan(12);
+  });
+
+  it('carries it over a gap right in front of it', async () => {
+    const { spots, later, onTrack } = await breakDown({
+      corners: [
+        { x: 40, z: 48, jump: true },
+        { x: 26, z: 48 },
+        ...LIVING_ROOM_TRACK.corners,
+      ],
+      obstacles: [],
+    });
+    const roads = onTrack.samples.map(({ hasRoad }) => hasRoad);
+    const gapEnd = roads.lastIndexOf(false) * onTrack.spacing;
+    expect(spots[0].progress).toBeGreaterThan(gapEnd);
+    expect(later[0].speed).toBeGreaterThan(12);
+  });
+
+  it.each(TRACKS)(
+    'finds a free place all around $name with every zone blocked',
+    async (definition) => {
+      const mods = Array.from({ length: MAX_TRACK_MODS }, (_, zoneIndex) => ({
+        kind: 'chicane-blocks' as const,
+        zoneIndex,
+      }));
+      const onTrack = createTrack({ ...definition, mods });
+      const { samples, spacing, obstacles } = onTrack;
+      const bot = new BotController(onTrack, { pace: 22, lane: 0 }, 1, 0, []);
+      const world = await SimulationWorld.create(onTrack, ['wreck'], 1, [
+        WRECK,
+      ]);
+      try {
+        let latest = skipCountdown(world);
+        for (
+          let i = 0;
+          i < 60 * 240 && latest.cars[0].lapTimesMs.length === 0;
+          i += 1
+        ) {
+          const wasHeld = latest.cars[0].isHeld;
+          latest = world.step([bot.drive(latest)]);
+          const [{ isHeld, progress, lateral }] = latest.cars;
+          if (isHeld || !wasHeld) continue;
+
+          const distance = progress % onTrack.length;
+          expect(samples[Math.floor(distance / spacing)].hasRoad).toBe(true);
+          for (const obstacle of obstacles) {
+            const place = Math.floor(obstacle.distance / spacing) * spacing;
+            const along = Math.abs(distance - place) - obstacle.halfDepth;
+            const across =
+              Math.abs(lateral - obstacle.lateral) - obstacle.halfWidth;
+            expect(Math.max(along, across)).toBeGreaterThan(0.7);
+          }
+        }
+        expect(latest.cars[0].lapTimesMs).toHaveLength(1);
+      } finally {
+        world.dispose();
+      }
+    },
+  );
+});
 
 describe('SimulationWorld with more cars', () => {
   const placesOf = ({ cars }: WorldSnapshot) => cars.map(({ place }) => place);

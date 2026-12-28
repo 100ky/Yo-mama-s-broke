@@ -57,6 +57,8 @@ const RESCUE_TICKS = 84;
 const RESCUE_LIFT = 8;
 /** Samples between the edge of the gap and the spot where the car goes on. */
 const RESCUE_RUN_OUT = 4;
+/** Free road that the car needs there to steer around the next obstacle [m]. */
+const RESCUE_CLEARANCE = 6;
 
 const FLOOR_Y = -0.1;
 const GROUND_MARGIN = 30;
@@ -68,6 +70,7 @@ const CAR_RADIUS = 0.7;
 /** Cars bump into each other with a capsule as long and wide as their body. */
 const BUMPER_RADIUS = 0.85;
 const BUMPER_HALF_LENGTH = 0.5;
+const CAR_LENGTH = 2 * (BUMPER_HALF_LENGTH + BUMPER_RADIUS);
 
 /** Collision groups: what a collider is in the upper half, what it hits below. */
 const IS_TRACK = 1;
@@ -267,14 +270,14 @@ export class SimulationWorld {
   }
 
   /**
-   * Disposes this world and returns a new one with the same track, cars and seed.
-   * Rebuilding instead of resetting fields means no state can leak into the
-   * next race.
+   * Disposes this world and returns a new one with the same track and cars. The
+   * pickups lie elsewhere only with another seed. Rebuilding instead of resetting
+   * fields means no state can leak into the next race.
    */
-  restart(): SimulationWorld {
+  restart(seed = this.seed): SimulationWorld {
     const carIds = this.cars.map(({ id }) => id);
     this.dispose();
-    return new SimulationWorld(this.track, carIds, this.seed, this.builds);
+    return new SimulationWorld(this.track, carIds, seed, this.builds);
   }
 
   private buildTrackColliders(): void {
@@ -561,13 +564,15 @@ export class SimulationWorld {
   /** The road or the floor right under the centre of a car, null in the air. */
   private findGround(centre: Vec3): RAPIER.RayColliderIntersection | null {
     this.groundRay.origin = centre;
-    return this.world.castRayAndGetNormal(
+    const hit = this.world.castRayAndGetNormal(
       this.groundRay,
       CAR_RADIUS + RAYCAST_MARGIN,
       true,
       undefined,
       CAR_GROUPS,
     );
+    // Inside an obstacle the ray has no normal, and the car nothing to drive on
+    return hit && hit.normal.y > 0 ? hit : null;
   }
 
   /** Leans the car with the road under it. */
@@ -594,30 +599,49 @@ export class SimulationWorld {
     );
   }
 
+  /**
+   * The first place ahead where a car can go on: with road all the way to it from
+   * the edge of the gap, no obstacle in front of it and no other car on it.
+   */
+  private findRescueSpot(segment: number): { sample: TrackSample; spot: Vec3 } {
+    const { samples, spacing } = this.track;
+    let roadBehind = 0;
+    for (let i = 0; i < samples.length + RESCUE_RUN_OUT; i += 1) {
+      const index = (segment + i) % samples.length;
+      const sample = samples[index];
+      roadBehind = sample.hasRoad ? roadBehind + 1 : 0;
+      if (roadBehind <= RESCUE_RUN_OUT) continue;
+
+      // On the side where there is more room between the others
+      const [best] = [GRID_LATERAL, -GRID_LATERAL]
+        .filter(
+          (lateral) =>
+            !this.overlapsObstacle(index * spacing, lateral, RESCUE_CLEARANCE),
+        )
+        .map((lateral) => {
+          const spot = getStandingPoint(sample, lateral);
+          const room = Math.min(
+            ...this.cars.map(({ body, carry }) => {
+              const other = carry?.to ?? body.translation();
+              return Math.hypot(other.x - spot.x, other.z - spot.z);
+            }),
+          );
+          return { sample, spot, room };
+        })
+        .filter(({ room }) => room > CAR_LENGTH)
+        .sort((a, b) => b.room - a.room);
+      if (best) return best;
+    }
+    // Nowhere on the whole lap, but the game has to go on
+    return { sample: samples[0], spot: getStandingPoint(samples[0], 0) };
+  }
+
   /** A hand takes the car and puts it back on the road behind the gap. */
   private rescueCar(car: CarEntity): void {
-    const { samples } = this.track;
-    let edge = car.laps.position.segment;
-    while (!samples[edge].hasRoad) {
-      edge = (edge + 1) % samples.length;
-    }
-    const sample = samples[(edge + RESCUE_RUN_OUT) % samples.length];
-
-    // On the side where there is more room between the others
-    const [left, right] = [-GRID_LATERAL, GRID_LATERAL].map((lateral) => {
-      const spot = getStandingPoint(sample, lateral);
-      const room = Math.min(
-        ...this.cars.map(({ body, carry }) => {
-          const other = carry?.to ?? body.translation();
-          return Math.hypot(other.x - spot.x, other.z - spot.z);
-        }),
-      );
-      return { spot, room };
-    });
-
+    const { sample, spot } = this.findRescueSpot(car.laps.position.segment);
     car.carry = {
       from: { ...car.body.translation() },
-      to: left.room > right.room ? left.spot : right.spot,
+      to: spot,
       fromYaw: car.yaw,
       toYaw: getYaw(sample),
       lift: RESCUE_LIFT,

@@ -101,6 +101,23 @@ describe('LocalSession', () => {
     });
   });
 
+  it('scatters the pickups elsewhere after a restart', async () => {
+    const layout = ({ pickups }: WorldSnapshot) =>
+      pickups.map(({ kind, position }) => ({ kind, position }));
+    const races: unknown[][] = [];
+    for (let i = 0; i < 2; i += 1) {
+      await withSession((session) => {
+        const first = layout(session.getCurrentSnapshot());
+        session.restart();
+        const second = layout(session.getCurrentSnapshot());
+        expect(second).not.toEqual(first);
+        races.push([first, second]);
+      });
+    }
+    // Still the same row of races for the same seed
+    expect(races[1]).toEqual(races[0]);
+  });
+
   it('drives two local players independently and hands finished cars to the co-driver', async () => {
     const racers = lineUpRacers('tin-car', 'duck');
     const session = new LocalSession(track, racers, 3);

@@ -629,24 +629,17 @@ function applyModToTrack(
       }
       return candidate;
     };
-    obstacles.push(
-      {
-        distance: nudgeIfNear(zoneDist - 8),
-        lateral: -latOffset,
+    // One by one, so that the second block keeps off the first one as well
+    for (const side of [-1, 1]) {
+      obstacles.push({
+        distance: nudgeIfNear(zoneDist + side * 8),
+        lateral: side * latOffset,
         halfWidth: 1.45,
         halfDepth: 0.9,
         height: 1.8,
         kind: 'block',
-      },
-      {
-        distance: nudgeIfNear(zoneDist + 8),
-        lateral: latOffset,
-        halfWidth: 1.45,
-        halfDepth: 0.9,
-        height: 1.8,
-        kind: 'block',
-      },
-    );
+      });
+    }
   } else if (mod.kind === 'milk-slick') {
     slicks.push({
       distance: wrapDistance(zoneDist - 11, length),

@@ -49,11 +49,24 @@ export class LocalSession implements SessionDriver {
     this.builds = builds;
   }
 
+  /**
+   * Seed of the world, followed by those of the bots. Every race has other ones,
+   * so that no two are the same.
+   */
+  private get raceSeed(): number {
+    return this.seed + this.races * (1 + this.racers.length);
+  }
+
   async init(): Promise<void> {
     if (this.world) return;
     const carIds = this.racers.map(({ id }) => id);
     this.lineUp(
-      await SimulationWorld.create(this.track, carIds, this.seed, this.builds),
+      await SimulationWorld.create(
+        this.track,
+        carIds,
+        this.raceSeed,
+        this.builds,
+      ),
     );
   }
 
@@ -61,22 +74,21 @@ export class LocalSession implements SessionDriver {
     if (!this.world) {
       throw new Error('LocalSession.restart() called before init()');
     }
-    this.lineUp(this.world.restart());
+    this.lineUp(this.world.restart(this.raceSeed));
   }
 
   private lineUp(world: SimulationWorld): void {
     this.world = world;
-    // Other seeds every time, so that no two races are the same
-    this.bots = this.racers.map(({ bot }, i) => {
-      const seed = this.seed + this.races * this.racers.length + i;
-      return new BotController(
-        this.track,
-        bot ?? CO_DRIVER,
-        seed,
-        i,
-        this.playerIndices,
-      );
-    });
+    this.bots = this.racers.map(
+      ({ bot }, i) =>
+        new BotController(
+          this.track,
+          bot ?? CO_DRIVER,
+          this.raceSeed + 1 + i,
+          i,
+          this.playerIndices,
+        ),
+    );
     this.races += 1;
     this.prevSnapshot = world.getSnapshot();
     this.currSnapshot = this.prevSnapshot;

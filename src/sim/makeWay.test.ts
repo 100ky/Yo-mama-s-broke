@@ -64,6 +64,31 @@ describe('makeWay classic track mods', () => {
     expect(track.slicks.length).toBe(1);
   });
 
+  it.each(TRACKS)('staggers the blocks of every chicane on $name', (base) => {
+    const { length, obstacles: builtIn } = createTrack(base);
+    const zones = Array.from({ length: MAX_TRACK_MODS }, (_, i) => i);
+    const chicane = (zoneIndex: number): TrackMod => ({
+      kind: 'chicane-blocks',
+      zoneIndex,
+    });
+    for (const mods of [
+      ...zones.map((i) => [chicane(i)]),
+      zones.map(chicane),
+    ]) {
+      const { obstacles } = createTrack(buildModdedClassicTrack(base, mods));
+      const blocks = obstacles.slice(builtIn.length);
+      expect(blocks).toHaveLength(2 * mods.length);
+      for (const block of blocks) {
+        for (const other of obstacles) {
+          if (other === block) continue;
+          const diff = Math.abs(block.distance - other.distance);
+          // Side by side they would leave a gap narrower than a car
+          expect(Math.min(diff, length - diff)).toBeGreaterThanOrEqual(6);
+        }
+      }
+    }
+  });
+
   it('replaces existing mod on the same zone and cycles free zones', () => {
     let mods: readonly TrackMod[] = [];
     mods = appendTrackMod(mods, { kind: 'milk-slick', zoneIndex: 2 });
