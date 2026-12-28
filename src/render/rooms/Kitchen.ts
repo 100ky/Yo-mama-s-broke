@@ -22,6 +22,7 @@ import {
 } from './furniture';
 import {
   addPantryScenery,
+  getBulbGlow,
   PANTRY_BULBS,
   PANTRY_CEILING,
   PANTRY_EAST,
@@ -784,21 +785,10 @@ export class Kitchen extends Room {
     lighting?: RoomLighting,
   ): void {
     this.time += dt;
-    // Deterministic sputtering fluorescent/bare-bulb flicker every ~3.2 s
-    const t = this.time;
-    const cycle = t % 3.2;
-    let flicker = 0.86 + Math.sin(t * 7.3) * 0.08 + Math.sin(t * 23.1) * 0.04;
-    if (cycle > 2.45 && cycle < 2.88) {
-      const burst = Math.sin(t * 53.0) * Math.cos(t * 29.0);
-      flicker = burst > 0.15 ? 0.96 : 0.14;
-    } else if (t % 7.5 > 7.22) {
-      flicker = 0.16;
-    }
-    flicker = Math.max(0.14, Math.min(1.0, flicker));
+    const flicker = getBulbGlow(this.time);
 
     for (let i = 0; i < this.pantryLights.length; i += 1) {
-      const phase =
-        i === 0 ? flicker : Math.max(0.14, Math.min(1, flicker * 0.92 + 0.05));
+      const phase = i === 0 ? flicker : flicker * 0.92 + 0.05;
       this.pantryLights[i].intensity = 1.2 + phase * 6.5;
     }
     this.bulbMaterial.color.lerpColors(BULB_OFF, BULB_ON, flicker);

@@ -20,6 +20,27 @@ export const PANTRY_BULBS: readonly (readonly [
   [162, 41.5, 28],
 ];
 
+/** When the light sags for a moment [s]; `depth` is how much of it gets lost. */
+const BULB_DIPS = [
+  { every: 3.2, from: 2.2, length: 0.45, depth: 0.45 },
+  { every: 3.2, from: 2.75, length: 0.35, depth: 0.3 },
+  { every: 7.5, from: 6.8, length: 0.6, depth: 0.45 },
+] as const;
+
+/**
+ * How brightly the old bulbs glow, from 0 to 1. Everything in the picture is in
+ * their light, so it only sags and comes back. Flashes would look like a broken
+ * screen, the more the faster the car goes.
+ */
+export function getBulbGlow(time: number): number {
+  let glow = 0.86 + Math.sin(time * 7.3) * 0.08 + Math.sin(time * 23.1) * 0.04;
+  for (const { every, from, length, depth } of BULB_DIPS) {
+    const part = ((time % every) - from) / length;
+    if (part > 0 && part < 1) glow -= depth * Math.sin(part * Math.PI) ** 2;
+  }
+  return Math.max(0.3, glow);
+}
+
 const color = (hex: number) => new THREE.Color(hex);
 const OAK = color(0x7c5330);
 const OAK_DARK = color(0x583a22);
