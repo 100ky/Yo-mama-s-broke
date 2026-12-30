@@ -29,9 +29,9 @@ const SLIPPER = 8.8;
 function addGlassFish(batch: SceneryBatch, [x, y, z]: Triple): void {
   const add = (part: THREE.BufferGeometry, glass: THREE.Color) =>
     batch.addGeometry(part.translate(x, y, z), glass);
-  add(ball(1.2, 0.5, 2, 14).translate(0, 0.3, 0), GLASS_TEAL);
-  add(ball(1, 1.6, 2.9, 14).rotateX(0.35).translate(0, 2.3, 0.2), GLASS_TEAL);
-  add(ball(0.6, 0.7, 0.6, 14).translate(0, 1.3, 2.9), GLASS_ORANGE);
+  add(ball(1.2, 0.5, 2, 10).translate(0, 0.3, 0), GLASS_TEAL);
+  add(ball(1, 1.6, 2.9, 10).rotateX(0.35).translate(0, 2.3, 0.2), GLASS_TEAL);
+  add(ball(0.6, 0.7, 0.6, 8).translate(0, 1.3, 2.9), GLASS_ORANGE);
   for (const [height, lean] of [
     [3.4, -0.5],
     [2.8, -1.5],
@@ -54,8 +54,8 @@ function addGlassFish(batch: SceneryBatch, [x, y, z]: Triple): void {
     GLASS_ORANGE,
   );
   for (const side of [-1, 1]) {
-    add(ball(0.2, 0.35, 0.35, 14).translate(side * 0.8, 2.2, 1.8), CREAM);
-    add(ball(0.15, 0.2, 0.2, 14).translate(side * 0.95, 2.2, 1.9), BLACK);
+    add(ball(0.2, 0.35, 0.35, 6).translate(side * 0.8, 2.2, 1.8), CREAM);
+    add(ball(0.15, 0.2, 0.2, 6).translate(side * 0.95, 2.2, 1.9), BLACK);
   }
 }
 
@@ -63,11 +63,11 @@ function addGlassFish(batch: SceneryBatch, [x, y, z]: Triple): void {
 function addSnakePlant(batch: SceneryBatch, x: number, z: number): void {
   const prng = createPrng(4);
   batch.addGeometry(
-    new THREE.CylinderGeometry(5, 3.8, 8, 14).translate(x, 4, z),
+    new THREE.CylinderGeometry(5, 3.8, 8, 10).translate(x, 4, z),
     GLASS_ORANGE,
   );
   batch.addGeometry(
-    new THREE.CylinderGeometry(4.4, 4.4, 0.4, 14).translate(x, 8, z),
+    new THREE.CylinderGeometry(4.4, 4.4, 0.4, 10).translate(x, 8, z),
     BLACK,
   );
   for (let i = 0; i < 13; i += 1) {

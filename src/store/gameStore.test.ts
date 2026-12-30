@@ -446,3 +446,46 @@ describe('grand prix cup', () => {
     expect(store().track.id).toBe(AQUARIUM_TRACK.id);
   });
 });
+
+describe('save backup export and import', () => {
+  beforeEach(() => {
+    vi.stubGlobal('window', {
+      atob,
+      btoa,
+      localStorage: {
+        getItem: () => null,
+        setItem: () => {},
+      },
+    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('restores progress, records, and Czech nickname from an exported code', () => {
+    store().setNickname('Tomáš Černý');
+    useGameStore.setState({
+      money: 420,
+      upgrades: { sturdy: 2, spring: 1, wheels: 3 },
+      bestLapsMs: { snack: 28_500 },
+    });
+
+    const code = store().exportSave();
+    store().resetProgress();
+    store().setNickname('');
+    useGameStore.setState({ bestLapsMs: {} });
+
+    expect(store().importSave(code)).toBe(true);
+    expect(store().money).toBe(420);
+    expect(store().upgrades).toEqual({ sturdy: 2, spring: 1, wheels: 3 });
+    expect(store().bestLapsMs).toEqual({ snack: 28_500 });
+    expect(store().nickname).toBe('Tomáš Černý');
+  });
+
+  it('returns false and leaves state untouched for an invalid backup code', () => {
+    useGameStore.setState({ money: 150 });
+    expect(store().importSave('not-a-valid-backup')).toBe(false);
+    expect(store().money).toBe(150);
+  });
+});

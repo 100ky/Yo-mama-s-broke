@@ -23,6 +23,7 @@ function race(
       speed: 0,
       steer: 0,
       isDrifting: false,
+      driftLevel: 0,
       isGrounded: true,
       isHeld: false,
       impact: 0,

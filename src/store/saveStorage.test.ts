@@ -124,4 +124,11 @@ describe('saved game', () => {
     expect(importSaveCode('nonsense')).toBeNull();
     expect(loadSave()).toEqual(SAVE);
   });
+
+  it('keeps Czech diacritics in nickname when exported and imported', () => {
+    const withDiacritics: SaveData = { ...SAVE, nickname: 'Tomáš Černý' };
+    const code = exportSaveCode(withDiacritics);
+    expect(importSaveCode(code)).toEqual(withDiacritics);
+    expect(loadSave()).toEqual(withDiacritics);
+  });
 });

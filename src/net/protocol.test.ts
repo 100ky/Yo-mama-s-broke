@@ -24,6 +24,7 @@ function sampleSnapshot(): WorldSnapshot {
         speed: 18.456,
         steer: -0.5,
         isDrifting: true,
+        driftLevel: 2,
         isGrounded: true,
         isHeld: false,
         impact: 3.12,
@@ -119,6 +120,7 @@ describe('network protocol', () => {
     expect(decoded?.cars[0].id).toBe('p-host');
     expect(decoded?.cars[0].heldItem).toBe('bomb');
     expect(decoded?.cars[0].isDrifting).toBe(true);
+    expect(decoded?.cars[0].driftLevel).toBe(2);
     expect(decoded?.cars[0].isBoosting).toBe(true);
     expect(decoded?.cars[0].damageMask).toBe(0b0101);
     expect(decoded?.cars[0].lapTimesMs).toEqual([28412]);

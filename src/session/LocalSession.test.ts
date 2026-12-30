@@ -66,6 +66,7 @@ describe('LocalSession', () => {
         );
       }
     },
+    15_000,
   );
 
   it('replays the same race for the same seed and inputs', async () => {

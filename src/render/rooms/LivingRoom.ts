@@ -175,9 +175,9 @@ export class LivingRoom extends Room {
 
     const furniture = new SceneryBatch();
     this.addTable(furniture);
-    addToys(furniture);
 
     const background = new SceneryBatch();
+    addToys(background);
     this.addSofa(background);
     this.addTelevision(background);
     this.addWallUnit(background);

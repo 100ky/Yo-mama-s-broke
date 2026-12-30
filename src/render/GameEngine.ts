@@ -4,6 +4,7 @@ import type { AudioManager } from '../audio/AudioManager';
 import type { InputManager } from '../input/InputManager';
 import type { SessionDriver } from '../session/SessionDriver';
 import { getStandings } from '../sim/standings';
+import { hasIncomingMarbleThreat } from '../sim/threats';
 import type { TrackDefinition } from '../sim/track';
 import {
   FIXED_DT,
@@ -122,9 +123,13 @@ export class GameEngine {
   private accumulator = 0;
   private lastTelemetryMs = 0;
   private shownCountdown = 0;
+  private shownDriftLevel: 0 | 1 | 2 = 0;
+  private shownIncomingThreat = false;
   private shownItem: string | null = null;
   private shownDamage = 0;
   private shownHp = 0;
+  private shownP2DriftLevel: 0 | 1 | 2 = 0;
+  private shownP2IncomingThreat = false;
   private shownP2Item: string | null = null;
   private shownP2Damage = 0;
   private shownP2Hp = 0;
@@ -139,10 +144,13 @@ export class GameEngine {
   private shadowsEnabled: boolean;
   private frameCount = 0;
   private initialized = false;
+  private contextLost = false;
   private disposed = false;
 
   private readonly handleResize: () => void;
   private readonly handleVisibilityChange: () => void;
+  private readonly handleContextLost: (event: Event) => void;
+  private readonly handleContextRestored: () => void;
 
   constructor(
     host: HTMLElement,
@@ -223,15 +231,42 @@ export class GameEngine {
         // Nobody should come back to an offline race that is already moving
         const { phase, online, togglePause } = useGameStore.getState();
         if (phase === 'racing' && online === null) togglePause();
-      } else if (this.initialized && !this.disposed) {
+      } else if (this.initialized && !this.disposed && !this.contextLost) {
         this.lastFrameTimeMs = performance.now();
         this.quality.warmUp(this.lastFrameTimeMs);
         this.startLoop();
       }
     };
 
+    this.handleContextLost = (event: Event) => {
+      event.preventDefault();
+      this.contextLost = true;
+      this.stopLoop();
+      const { phase, online, togglePause } = useGameStore.getState();
+      if (phase === 'racing' && online === null) togglePause();
+    };
+
+    this.handleContextRestored = () => {
+      this.contextLost = false;
+      if (this.disposed || !this.initialized) return;
+      this.fitCanvas();
+      this.scene.traverse(markMaterialNeedsUpdate);
+      if (this.shadowsEnabled) this.renderer.shadowMap.needsUpdate = true;
+      this.lastFrameTimeMs = performance.now();
+      this.quality.warmUp(this.lastFrameTimeMs);
+      if (!document.hidden) this.startLoop();
+    };
+
     window.addEventListener('resize', this.handleResize);
     document.addEventListener('visibilitychange', this.handleVisibilityChange);
+    this.renderer.domElement.addEventListener(
+      'webglcontextlost',
+      this.handleContextLost,
+    );
+    this.renderer.domElement.addEventListener(
+      'webglcontextrestored',
+      this.handleContextRestored,
+    );
   }
 
   /** Builds the picked track; the race on it can start a moment later. */
@@ -734,14 +769,23 @@ export class GameEngine {
     }
 
     const countdown = Math.ceil(race.countdownTicks * FIXED_DT);
+    const incomingThreat = hasIncomingMarbleThreat(car, snapshot.hazards);
+    const p2DriftLevel = secondCar?.driftLevel ?? 0;
+    const p2IncomingThreat = secondCar
+      ? hasIncomingMarbleThreat(secondCar, snapshot.hazards)
+      : false;
     const p2Item = secondCar?.heldItem ?? null;
     const p2Damage = secondCar?.damageMask ?? 0;
     const p2Hp = secondCar?.hp ?? 0;
     const urgentChange =
       countdown !== this.shownCountdown ||
+      car.driftLevel !== this.shownDriftLevel ||
+      incomingThreat !== this.shownIncomingThreat ||
       car.heldItem !== this.shownItem ||
       car.damageMask !== this.shownDamage ||
       car.hp !== this.shownHp ||
+      p2DriftLevel !== this.shownP2DriftLevel ||
+      p2IncomingThreat !== this.shownP2IncomingThreat ||
       p2Item !== this.shownP2Item ||
       p2Damage !== this.shownP2Damage ||
       p2Hp !== this.shownP2Hp;
@@ -750,9 +794,13 @@ export class GameEngine {
     }
     this.lastTelemetryMs = nowMs;
     this.shownCountdown = countdown;
+    this.shownDriftLevel = car.driftLevel;
+    this.shownIncomingThreat = incomingThreat;
     this.shownItem = car.heldItem;
     this.shownDamage = car.damageMask;
     this.shownHp = car.hp;
+    this.shownP2DriftLevel = p2DriftLevel;
+    this.shownP2IncomingThreat = p2IncomingThreat;
     this.shownP2Item = p2Item;
     this.shownP2Damage = p2Damage;
     this.shownP2Hp = p2Hp;
@@ -770,6 +818,8 @@ export class GameEngine {
     store.setTelemetry({
       speedKmh: Math.round(car.speed * 3.6),
       isDrifting: car.isDrifting,
+      driftLevel: car.driftLevel,
+      incomingThreat,
       fps: Math.round(1000 / Math.max(1, this.quality.frameMs)),
       countdown,
       lapTimeMs,
@@ -793,6 +843,8 @@ export class GameEngine {
       ...(secondCar && {
         p2SpeedKmh: Math.round(secondCar.speed * 3.6),
         p2IsDrifting: secondCar.isDrifting,
+        p2DriftLevel,
+        p2IncomingThreat,
         p2LapTimeMs,
         p2Place: secondCar.place,
         p2IsWrongWay: secondCar.isWrongWay,
@@ -813,6 +865,14 @@ export class GameEngine {
     document.removeEventListener(
       'visibilitychange',
       this.handleVisibilityChange,
+    );
+    this.renderer.domElement.removeEventListener(
+      'webglcontextlost',
+      this.handleContextLost,
+    );
+    this.renderer.domElement.removeEventListener(
+      'webglcontextrestored',
+      this.handleContextRestored,
     );
 
     if (this.stats) {

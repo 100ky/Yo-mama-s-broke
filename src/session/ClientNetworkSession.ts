@@ -53,6 +53,7 @@ function buildInitialSnapshot(
       speed: 0,
       steer: 0,
       isDrifting: false,
+      driftLevel: 0,
       isGrounded: false,
       isHeld: true,
       impact: 0,

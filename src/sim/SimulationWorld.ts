@@ -95,6 +95,10 @@ const BOOST_BONUS_SPEED = 9.5;
 const BOOST_ACCELERATION = 46;
 const BOOST_PAD_TICKS = 52;
 const MINI_BOOST_TICKS = 16;
+const DRIFT_MINI_TICKS = 45;
+const DRIFT_SUPER_TICKS = 96;
+const DRIFT_MINI_BOOST_TICKS = 26;
+const DRIFT_SUPER_BOOST_TICKS = 46;
 const START_BOOST_TICKS = 36;
 const START_WINDOW_TICKS = 42;
 const SPRING_BOOST_TICKS = 90;
@@ -212,6 +216,7 @@ interface CarEntity {
   yaw: number;
   steer: number;
   isDrifting: boolean;
+  driftChargeTicks: number;
   isGrounded: boolean;
   impact: number;
   damageMask: number;
@@ -226,6 +231,12 @@ interface CarEntity {
   heldThrottleEarly: boolean;
   timedStartBoost: boolean;
   laps: LapTracker;
+}
+
+function getDriftLevel(chargeTicks: number): 0 | 1 | 2 {
+  if (chargeTicks >= DRIFT_SUPER_TICKS) return 2;
+  if (chargeTicks >= DRIFT_MINI_TICKS) return 1;
+  return 0;
 }
 
 /** Yaw of a car that drives along the track. */
@@ -646,6 +657,7 @@ export class SimulationWorld {
       yaw,
       steer: 0,
       isDrifting: false,
+      driftChargeTicks: 0,
       isGrounded: false,
       impact: 0,
       damageMask: 0,
@@ -794,6 +806,7 @@ export class SimulationWorld {
     car.body.setEnabled(false);
     car.isGrounded = false;
     car.isDrifting = false;
+    car.driftChargeTicks = 0;
     car.impact = 0;
   }
 
@@ -1353,6 +1366,7 @@ export class SimulationWorld {
     if (car.stunTicks > 0) {
       car.stunTicks -= 1;
       car.isDrifting = false;
+      car.driftChargeTicks = 0;
       if (car.isGrounded) {
         car.yaw += 0.24;
         forward = getForward(car.yaw, car.normal);
@@ -1387,6 +1401,38 @@ export class SimulationWorld {
       input.drift && car.isGrounded && Math.abs(forwardSpeed) > 6;
     car.isDrifting = canDrift;
 
+    if (isRaceRunning && canDrift && forwardSpeed > 8 && clampedThrottle >= 0) {
+      if (Math.abs(clampedSteer) > 0.12) {
+        car.driftChargeTicks = Math.min(
+          DRIFT_SUPER_TICKS,
+          car.driftChargeTicks + 1,
+        );
+      }
+    } else if (car.driftChargeTicks > 0) {
+      if (
+        isRaceRunning &&
+        !input.drift &&
+        car.isGrounded &&
+        forwardSpeed > 6 &&
+        clampedThrottle >= 0 &&
+        !car.carry
+      ) {
+        const level = getDriftLevel(car.driftChargeTicks);
+        if (level === 2) {
+          car.boostTicks = Math.max(
+            car.boostTicks,
+            Math.round(DRIFT_SUPER_BOOST_TICKS * car.build.boostScale),
+          );
+        } else if (level === 1) {
+          car.boostTicks = Math.max(
+            car.boostTicks,
+            Math.round(DRIFT_MINI_BOOST_TICKS * car.build.boostScale),
+          );
+        }
+      }
+      car.driftChargeTicks = 0;
+    }
+
     if (car.isGrounded) {
       const speedFactor = Math.min(1, Math.abs(forwardSpeed) / 7);
       const directionSign = forwardSpeed >= -0.5 ? 1 : -1;
@@ -1408,7 +1454,10 @@ export class SimulationWorld {
       forward = getForward(car.yaw, car.normal);
 
       // Whoever brakes does not want to go any faster
-      if (clampedThrottle < 0) car.boostTicks = 0;
+      if (clampedThrottle < 0) {
+        car.boostTicks = 0;
+        car.driftChargeTicks = 0;
+      }
       if (car.boostTicks > 0) {
         car.boostTicks -= 1;
         const boostMax = normalMax + BOOST_BONUS_SPEED;
@@ -1521,6 +1570,7 @@ export class SimulationWorld {
         speed: Math.hypot(vel.x, vel.z),
         steer: car.steer,
         isDrifting: car.isDrifting,
+        driftLevel: car.isDrifting ? getDriftLevel(car.driftChargeTicks) : 0,
         isGrounded: car.isGrounded,
         isHeld: car.carry !== null,
         impact: car.impact,

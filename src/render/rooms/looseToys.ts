@@ -22,7 +22,7 @@ export const TOY_COLORS = [RED, MUSTARD, BLUE, GREEN, CREAM];
 export function addTeddy(batch: SceneryBatch, x: number, z: number): void {
   const add = (at: Triple, size: Triple, fur: THREE.Color) =>
     batch.addGeometry(
-      ball(...size, size[0] > 2 ? 14 : 8).translate(
+      ball(...size, size[0] > 2 ? 10 : 6).translate(
         x + at[0],
         at[1],
         z + at[2],
@@ -63,9 +63,9 @@ export function addHummingTop(batch: SceneryBatch, x: number, z: number): void {
     part.rotateZ(0.67).rotateY(0.8).translate(x, 0, z);
   for (const [from, to, paint] of bands) {
     const outline = [new THREE.Vector2(...from), new THREE.Vector2(...to)];
-    batch.addGeometry(lean(new THREE.LatheGeometry(outline, 18)), paint);
+    batch.addGeometry(lean(new THREE.LatheGeometry(outline, 12)), paint);
   }
-  batch.addGeometry(lean(ball(0.9, 0.6, 0.9, 14).translate(0, 8.2, 0)), WOOD);
+  batch.addGeometry(lean(ball(0.9, 0.6, 0.9, 8).translate(0, 8.2, 0)), WOOD);
 }
 
 /** Rubber ball with a stripe. */
@@ -75,9 +75,9 @@ export function addRubberBall(
   z: number,
   rubber: THREE.Color,
 ): void {
-  batch.addGeometry(ball(3.5, 3.5, 3.5, 14).translate(x, 3.4, z), rubber);
+  batch.addGeometry(ball(3.5, 3.5, 3.5, 10).translate(x, 3.4, z), rubber);
   batch.addGeometry(
-    new THREE.SphereGeometry(3.54, 20, 3, 0, Math.PI * 2, 1.32, 0.5)
+    new THREE.SphereGeometry(3.54, 14, 2, 0, Math.PI * 2, 1.32, 0.5)
       .rotateZ(0.35)
       .rotateX(0.5)
       .translate(x, 3.4, z),
@@ -168,7 +168,7 @@ export function addGlobe(batch: SceneryBatch, [x, y, z]: Triple): void {
   const add = (part: THREE.BufferGeometry, paint: THREE.Color) =>
     batch.addGeometry(part.translate(x, y, z), paint);
   add(
-    new THREE.CylinderGeometry(1.4, 2.2, 0.9, 12).translate(0, 0.45, 0),
+    new THREE.CylinderGeometry(1.4, 2.2, 0.9, 10).translate(0, 0.45, 0),
     WOOD,
   );
   add(new THREE.CylinderGeometry(0.4, 0.4, 2, 6).translate(0, 1.6, 0), WOOD);
@@ -178,7 +178,7 @@ export function addGlobe(batch: SceneryBatch, [x, y, z]: Triple): void {
       .translate(0, 5.8, 0),
     MUSTARD,
   );
-  add(ball(3.3, 3.3, 3.3, 14).translate(0, 5.8, 0), BLUE);
+  add(ball(3.3, 3.3, 3.3, 10).translate(0, 5.8, 0), BLUE);
   for (const [lift, turn, wide, tall] of [
     [0.4, 0.4, 1.5, 1.2],
     [-0.4, 1, 1, 1.4],
@@ -187,7 +187,7 @@ export function addGlobe(batch: SceneryBatch, [x, y, z]: Triple): void {
     [0.3, 5, 1.6, 1.3],
   ]) {
     add(
-      ball(wide, tall, 0.5, 8)
+      ball(wide, tall, 0.5, 6)
         .translate(0, 0, 3)
         .rotateX(-lift)
         .rotateY(turn)

@@ -49,7 +49,15 @@ export function GarageModal({ isOpen, onClose }: GarageModalProps) {
   const botEconomies = useGameStore((s) => s.botEconomies);
   const buyUpgrade = useGameStore((s) => s.buyUpgrade);
   const resetProgress = useGameStore((s) => s.resetProgress);
+  const exportSave = useGameStore((s) => s.exportSave);
+  const importSave = useGameStore((s) => s.importSave);
   const [selectedPlayer, setSelectedPlayer] = useState<1 | 2>(1);
+  const [isBackupOpen, setIsBackupOpen] = useState(false);
+  const [backupCode, setBackupCode] = useState('');
+  const [backupFeedback, setBackupFeedback] = useState<{
+    kind: 'ok' | 'error';
+    text: string;
+  } | null>(null);
 
   const activePlayer: 1 | 2 = playerCount === 2 ? selectedPlayer : 1;
   const activeMoney = activePlayer === 2 ? p2Money : money;
@@ -230,14 +238,100 @@ export function GarageModal({ isOpen, onClose }: GarageModalProps) {
           </div>
         )}
 
-        <div className="mt-5 flex items-center justify-between gap-3">
-          <button
-            type="button"
-            onClick={resetProgress}
-            className="min-h-11 cursor-pointer rounded-xl bg-slate-800 px-4 text-xs font-semibold text-slate-300 hover:bg-slate-700"
-          >
-            Začít na mizině
-          </button>
+        {isBackupOpen && (
+          <div className="mt-4 rounded-xl border border-slate-700/70 bg-slate-950/50 p-3">
+            <h3 className="mb-2 text-[11px] font-bold tracking-wide text-slate-400 uppercase">
+              Záloha uložení
+            </h3>
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <input
+                type="text"
+                value={backupCode}
+                onChange={(event) => {
+                  setBackupCode(event.target.value);
+                  setBackupFeedback(null);
+                }}
+                placeholder="Vlož kód zálohy..."
+                aria-label="Kód zálohy"
+                className="min-h-11 min-w-0 flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 font-mono text-xs text-slate-100 placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  const code = exportSave();
+                  setBackupCode(code);
+                  if (navigator.clipboard?.writeText) {
+                    void navigator.clipboard.writeText(code).then(
+                      () =>
+                        setBackupFeedback({
+                          kind: 'ok',
+                          text: 'Kód zkopírován!',
+                        }),
+                      () =>
+                        setBackupFeedback({
+                          kind: 'ok',
+                          text: 'Kód připraven k zkopírování.',
+                        }),
+                    );
+                  } else {
+                    setBackupFeedback({
+                      kind: 'ok',
+                      text: 'Kód připraven k zkopírování.',
+                    });
+                  }
+                }}
+                className="min-h-11 shrink-0 cursor-pointer rounded-xl border border-amber-400/40 bg-amber-500/15 px-3 text-xs font-bold text-amber-200 hover:bg-amber-500/25"
+              >
+                Zkopírovat kód
+              </button>
+              <button
+                type="button"
+                disabled={backupCode.trim().length === 0}
+                onClick={() => {
+                  const ok = importSave(backupCode);
+                  setBackupFeedback(
+                    ok
+                      ? { kind: 'ok', text: 'Záloha načtena!' }
+                      : { kind: 'error', text: 'Neplatný kód zálohy.' },
+                  );
+                }}
+                className="min-h-11 shrink-0 cursor-pointer rounded-xl bg-sky-500 px-3 text-xs font-bold text-slate-950 hover:bg-sky-400 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-500"
+              >
+                Načíst
+              </button>
+            </div>
+            {backupFeedback && (
+              <p
+                className={`mt-2 text-xs font-semibold ${
+                  backupFeedback.kind === 'ok'
+                    ? 'text-emerald-300'
+                    : 'text-rose-300'
+                }`}
+              >
+                {backupFeedback.text}
+              </p>
+            )}
+          </div>
+        )}
+
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={resetProgress}
+              className="min-h-11 cursor-pointer rounded-xl bg-slate-800 px-4 text-xs font-semibold text-slate-300 hover:bg-slate-700"
+            >
+              Začít na mizině
+            </button>
+            <button
+              type="button"
+              aria-expanded={isBackupOpen}
+              onClick={() => setIsBackupOpen((open) => !open)}
+              className="min-h-11 cursor-pointer rounded-xl border border-slate-700 bg-slate-800/80 px-4 text-xs font-semibold text-slate-200 hover:bg-slate-700"
+            >
+              Záloha
+            </button>
+          </div>
           <button
             type="button"
             onClick={onClose}

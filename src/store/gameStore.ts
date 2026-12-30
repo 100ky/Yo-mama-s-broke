@@ -55,7 +55,13 @@ import {
   type UpgradeLevels,
   type UpgradeStat,
 } from '../sim/upgrades';
-import { loadSave, writeSave } from './saveStorage';
+import {
+  exportSaveCode,
+  importSaveCode,
+  loadSave,
+  type SaveData,
+  writeSave,
+} from './saveStorage';
 
 export type GamePhase = 'menu' | 'building' | 'racing' | 'paused' | 'finished';
 export type GameMode = 'classic' | 'make-way' | 'cup';
@@ -106,6 +112,8 @@ export interface LiveRacerStatus {
 export interface GameTelemetry {
   speedKmh: number;
   isDrifting: boolean;
+  driftLevel?: 0 | 1 | 2;
+  incomingThreat?: boolean;
   fps: number;
   /**
    * Seconds left until GO, 0 once the race is running. The toys are only being
@@ -125,6 +133,8 @@ export interface GameTelemetry {
   wear?: number;
   p2SpeedKmh?: number;
   p2IsDrifting?: boolean;
+  p2DriftLevel?: 0 | 1 | 2;
+  p2IncomingThreat?: boolean;
   p2LapTimeMs?: number;
   p2Place?: number;
   p2IsWrongWay?: boolean;
@@ -161,6 +171,8 @@ export interface GameStoreState {
   phase: GamePhase;
   speedKmh: number;
   isDrifting: boolean;
+  driftLevel: 0 | 1 | 2;
+  incomingThreat: boolean;
   fps: number;
   countdown: number;
   lapTimeMs: number;
@@ -174,6 +186,8 @@ export interface GameStoreState {
   wear: number;
   p2SpeedKmh: number;
   p2IsDrifting: boolean;
+  p2DriftLevel: 0 | 1 | 2;
+  p2IncomingThreat: boolean;
   p2LapTimeMs: number;
   p2Place: number;
   p2IsWrongWay: boolean;
@@ -248,6 +262,8 @@ export interface GameStoreState {
   standings: readonly Standing[];
   buyUpgrade: (stat: UpgradeStat, player?: 1 | 2) => boolean;
   resetProgress: () => void;
+  exportSave: () => string;
+  importSave: (code: string) => boolean;
   setPlayerCount: (count: 1 | 2) => void;
   pickToy: (toy: ToyKind) => void;
   pickSecondToy: (toy: ToyKind) => void;
@@ -352,6 +368,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   phase: 'menu',
   speedKmh: 0,
   isDrifting: false,
+  driftLevel: 0,
+  incomingThreat: false,
   fps: 0,
   countdown: 0,
   lapTimeMs: 0,
@@ -365,6 +383,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   wear: 0,
   p2SpeedKmh: 0,
   p2IsDrifting: false,
+  p2DriftLevel: 0,
+  p2IncomingThreat: false,
   p2LapTimeMs: 0,
   p2Place: TOYS.length,
   p2IsWrongWay: false,
@@ -443,6 +463,53 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       lastBotPayouts: {},
       lastBotBought: {},
     }),
+  exportSave: () => exportSaveCode(buildSaveData(get())),
+  importSave: (code) => {
+    const imported = importSaveCode(code);
+    if (!imported) return false;
+    const nextToy1 = TOYS.find(({ kind }) => kind === imported.toy) ?? TOYS[0];
+    const nextToy2 =
+      TOYS.find(
+        ({ kind }) => kind === imported.toy2 && kind !== nextToy1.kind,
+      ) ??
+      TOYS.find(({ kind }) => kind !== nextToy1.kind) ??
+      TOYS[1];
+    const nextPlayerCount: 1 | 2 = imported.playerCount === 2 ? 2 : 1;
+    const nextClassicTrack =
+      TRACKS.find(({ id }) => id === imported.trackId) ?? TRACKS[0];
+    const nextUpgrades = imported.upgrades ?? DEFAULT_UPGRADES;
+    const nextP2Upgrades = imported.p2Upgrades ?? DEFAULT_UPGRADES;
+    const maxHp = buildFromUpgrades(nextUpgrades).maxHp;
+    const p2MaxHp = buildFromUpgrades(nextP2Upgrades).maxHp;
+    set((state) => ({
+      bestLapsMs: imported.bestLapsMs,
+      muted: imported.muted,
+      isMusicOff: imported.isMusicOff ?? false,
+      money: imported.money ?? 0,
+      upgrades: nextUpgrades,
+      lastPayout: 0,
+      p2Money: imported.p2Money ?? 0,
+      p2Upgrades: nextP2Upgrades,
+      p2LastPayout: 0,
+      botEconomies: imported.botEconomies ?? DEFAULT_BOT_ECONOMIES,
+      lastBotPayouts: {},
+      lastBotBought: {},
+      playerCount: nextPlayerCount,
+      secondToy: nextToy2.kind,
+      nickname: imported.nickname ? sanitizeNickname(imported.nickname) : '',
+      keyBindings: imported.keyBindings ?? DEFAULT_KEY_BINDINGS,
+      classicTrack: nextClassicTrack,
+      hp: maxHp,
+      maxHp,
+      p2Hp: p2MaxHp,
+      p2MaxHp,
+      ...(state.online === null && {
+        racers: buildRacers(nextPlayerCount, nextToy1.kind, nextToy2.kind),
+        ...(state.gameMode !== 'cup' && { track: nextClassicTrack }),
+      }),
+    }));
+    return true;
+  },
   setPlayerCount: (count) =>
     set((state) => {
       if (state.playerCount === count) return state;
@@ -518,6 +585,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         raceId: state.raceId + 1,
         speedKmh: 0,
         isDrifting: false,
+        driftLevel: 0,
+        incomingThreat: false,
         countdown: Math.ceil(COUNTDOWN_TICKS * FIXED_DT),
         lapTimeMs: 0,
         place: input.racers.length,
@@ -551,6 +620,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         racers: buildRacers(state.playerCount, savedToy.kind, state.secondToy),
         speedKmh: 0,
         isDrifting: false,
+        driftLevel: 0,
+        incomingThreat: false,
         heldItem: null,
         isBoosting: false,
         damageMask: 0,
@@ -576,6 +647,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         racers: buildRacers(state.playerCount, savedToy.kind, state.secondToy),
         speedKmh: 0,
         isDrifting: false,
+        driftLevel: 0,
+        incomingThreat: false,
         heldItem: null,
         isBoosting: false,
         damageMask: 0,
@@ -648,6 +721,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         },
         speedKmh: 0,
         isDrifting: false,
+        driftLevel: 0,
+        incomingThreat: false,
         countdown: Math.ceil(COUNTDOWN_TICKS * FIXED_DT),
         lapTimeMs: 0,
         place: state.racers.length - (playerCount === 2 ? 1 : 0),
@@ -660,6 +735,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         wear: 0,
         p2SpeedKmh: 0,
         p2IsDrifting: false,
+        p2DriftLevel: 0,
+        p2IncomingThreat: false,
         p2LapTimeMs: 0,
         p2Place: state.racers.length,
         p2IsWrongWay: false,
@@ -758,6 +835,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         },
         speedKmh: 0,
         isDrifting: false,
+        driftLevel: 0,
+        incomingThreat: false,
         countdown: Math.ceil(COUNTDOWN_TICKS * FIXED_DT),
         lapTimeMs: 0,
         place: state.racers.length - (state.playerCount === 2 ? 1 : 0),
@@ -770,6 +849,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         wear: 0,
         p2SpeedKmh: 0,
         p2IsDrifting: false,
+        p2DriftLevel: 0,
+        p2IncomingThreat: false,
         p2LapTimeMs: 0,
         p2Place: state.racers.length,
         p2IsWrongWay: false,
@@ -932,6 +1013,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         cup: null,
         speedKmh: 0,
         isDrifting: false,
+        driftLevel: 0,
+        incomingThreat: false,
         countdown: Math.ceil(COUNTDOWN_TICKS * FIXED_DT),
         lapTimeMs: 0,
         place: state.racers.length - (state.playerCount === 2 ? 1 : 0),
@@ -944,6 +1027,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         wear: 0,
         p2SpeedKmh: 0,
         p2IsDrifting: false,
+        p2DriftLevel: 0,
+        p2IncomingThreat: false,
         p2LapTimeMs: 0,
         p2Place: state.racers.length,
         p2IsWrongWay: false,
@@ -1232,6 +1317,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         track: state.classicTrack,
         speedKmh: 0,
         isDrifting: false,
+        driftLevel: 0,
+        incomingThreat: false,
         heldItem: null,
         isBoosting: false,
         damageMask: 0,
@@ -1240,6 +1327,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         wear: 0,
         p2SpeedKmh: 0,
         p2IsDrifting: false,
+        p2DriftLevel: 0,
+        p2IncomingThreat: false,
         p2LapTimeMs: 0,
         p2IsWrongWay: false,
         p2HeldItem: null,
@@ -1256,6 +1345,27 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   toggleMuted: () => set((state) => ({ muted: !state.muted })),
   toggleMusic: () => set((state) => ({ isMusicOff: !state.isMusicOff })),
 }));
+
+function buildSaveData(state: GameStoreState): SaveData {
+  return {
+    version: 2,
+    bestLapsMs: state.bestLapsMs,
+    muted: state.muted,
+    isMusicOff: state.isMusicOff,
+    toy:
+      state.online === null ? getPlayerToy(state) : (save.toy ?? savedToy.kind),
+    toy2: state.secondToy,
+    trackId: state.classicTrack.id,
+    nickname: state.nickname,
+    playerCount: state.playerCount,
+    keyBindings: state.keyBindings,
+    money: state.money,
+    upgrades: state.upgrades,
+    p2Money: state.p2Money,
+    p2Upgrades: state.p2Upgrades,
+    botEconomies: state.botEconomies,
+  };
+}
 
 useGameStore.subscribe((state, previous) => {
   const {
@@ -1291,22 +1401,6 @@ useGameStore.subscribe((state, previous) => {
     p2Upgrades !== previous.p2Upgrades ||
     botEconomies !== previous.botEconomies
   ) {
-    writeSave({
-      version: 2,
-      bestLapsMs,
-      muted,
-      isMusicOff,
-      toy: online === null ? getPlayerToy(state) : (save.toy ?? savedToy.kind),
-      toy2: secondToy,
-      trackId: classicTrack.id,
-      nickname,
-      playerCount,
-      keyBindings,
-      money,
-      upgrades,
-      p2Money,
-      p2Upgrades,
-      botEconomies,
-    });
+    writeSave(buildSaveData(state));
   }
 });

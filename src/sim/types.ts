@@ -84,6 +84,8 @@ export interface CarSnapshot {
   speed: number;
   steer: number;
   isDrifting: boolean;
+  /** Drift mini-turbo charge tier: 0 = none, 1 = mini, 2 = super. */
+  driftLevel: 0 | 1 | 2;
   isGrounded: boolean;
   /** A hand carries the car to the grid or back to the road it fell off. */
   isHeld: boolean;

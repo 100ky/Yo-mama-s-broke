@@ -127,6 +127,7 @@ export function HudOverlay() {
   const keyBindings = useGameStore((s) => s.keyBindings);
   const speedKmh = useGameStore((s) => s.speedKmh);
   const isDrifting = useGameStore((s) => s.isDrifting);
+  const driftLevel = useGameStore((s) => s.driftLevel);
   const isBoosting = useGameStore((s) => s.isBoosting);
   const fps = useGameStore((s) => s.fps);
   const togglePause = useGameStore((s) => s.togglePause);
@@ -191,11 +192,7 @@ export function HudOverlay() {
                     {onlinePingMs !== null ? ` · ${onlinePingMs} ms` : ''}
                   </span>
                 )}
-                {isDrifting && (
-                  <span className="rounded bg-amber-500 px-1.5 py-0.5 font-bold text-slate-950">
-                    DRIFT
-                  </span>
-                )}
+                {isDrifting && <DriftBadge level={driftLevel} />}
                 {isBoosting && (
                   <span className="rounded bg-cyan-400 px-1.5 py-0.5 font-bold text-slate-950">
                     TURBO!
@@ -215,6 +212,8 @@ export function HudOverlay() {
               <MiniMap />
             </div>
           </div>
+
+          <IncomingThreatBanner player={1} />
 
           <div className="flex items-end justify-between pointer-coarse:justify-center">
             <p className="rounded-lg bg-slate-900/60 px-3 py-1.5 text-xs text-slate-200 pointer-coarse:hidden">
@@ -313,6 +312,48 @@ export function HudOverlay() {
   );
 }
 
+function DriftBadge({ level }: { level: 0 | 1 | 2 }) {
+  const style =
+    level === 2
+      ? 'bg-orange-400 text-slate-950'
+      : level === 1
+        ? 'bg-sky-400 text-slate-950'
+        : 'bg-amber-500 text-slate-950';
+  const label =
+    level === 2 ? 'DRIFT · SUPER!' : level === 1 ? 'DRIFT · MINI' : 'DRIFT';
+  return (
+    <span className={`rounded px-1.5 py-0.5 font-bold ${style}`}>{label}</span>
+  );
+}
+
+function IncomingThreatBanner({
+  player,
+  compact = false,
+}: {
+  player: 1 | 2;
+  compact?: boolean;
+}) {
+  const isThreatened = useGameStore((s) =>
+    player === 2 ? s.p2IncomingThreat : s.incomingThreat,
+  );
+  if (!isThreatened) return null;
+  return (
+    <div
+      className={`pointer-events-none absolute inset-x-0 flex justify-center ${
+        compact ? 'bottom-14' : 'bottom-20'
+      }`}
+    >
+      <p
+        className={`animate-pulse rounded-xl border border-rose-300 bg-rose-600/90 font-black tracking-wide text-white shadow-lg ${
+          compact ? 'px-2.5 py-1 text-[11px]' : 'px-3.5 py-1.5 text-xs'
+        }`}
+      >
+        🔴 POZOR · MAGNETKA!
+      </p>
+    </div>
+  );
+}
+
 /**
  * Half of the screen of one player, laid over the same half that splitScreen.ts
  * gives to the camera.
@@ -321,6 +362,9 @@ function SplitView({ player }: { player: 1 | 2 }) {
   const isFirst = player === 1;
   const isDrifting = useGameStore((s) =>
     isFirst ? s.isDrifting : s.p2IsDrifting,
+  );
+  const driftLevel = useGameStore((s) =>
+    isFirst ? s.driftLevel : s.p2DriftLevel,
   );
   const isBoosting = useGameStore((s) =>
     isFirst ? s.isBoosting : s.p2IsBoosting,
@@ -350,15 +394,7 @@ function SplitView({ player }: { player: 1 | 2 }) {
           {isFirst && <LiveStandings compact />}
           <div className="flex items-center gap-2 text-xs font-bold text-slate-950">
             {isFirst && <FrameRate />}
-            {isDrifting && (
-              <span
-                className={`rounded px-1.5 py-0.5 ${
-                  isFirst ? 'bg-amber-500' : 'bg-sky-400'
-                }`}
-              >
-                DRIFT
-              </span>
-            )}
+            {isDrifting && <DriftBadge level={driftLevel} />}
             {isBoosting && (
               <span className="rounded bg-cyan-400 px-1.5 py-0.5">TURBO!</span>
             )}
@@ -371,6 +407,8 @@ function SplitView({ player }: { player: 1 | 2 }) {
           </div>
         )}
       </div>
+
+      <IncomingThreatBanner player={player} compact />
 
       <div className="flex items-end justify-between gap-2">
         <p className="rounded-lg bg-slate-900/60 px-2.5 py-1 text-xs text-slate-200 pointer-coarse:hidden">

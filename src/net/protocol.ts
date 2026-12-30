@@ -204,7 +204,8 @@ export function encodeSnapshot(snapshot: WorldSnapshot): string {
       (car.isHeld ? 4 : 0) |
       (car.isBoosting ? 8 : 0) |
       (car.isStunned ? 16 : 0) |
-      (car.isWrongWay ? 32 : 0);
+      (car.isWrongWay ? 32 : 0) |
+      ((car.driftLevel & 3) << 6);
     const itemIndex = car.heldItem ? ITEM_LIST.indexOf(car.heldItem) + 1 : 0;
     return [
       r2(car.position.x),
@@ -290,6 +291,7 @@ export function decodeSnapshot(
       const row = packet.c[i];
       if (!Array.isArray(row) || row.length < 20) continue;
       const flags = row[9];
+      const rawDriftLevel = (flags >> 6) & 3;
       const itemCode = row[14];
       cars.push({
         id: carIds[i],
@@ -299,6 +301,7 @@ export function decodeSnapshot(
         speed: row[7],
         steer: row[8],
         isDrifting: (flags & 1) !== 0,
+        driftLevel: rawDriftLevel === 2 ? 2 : rawDriftLevel === 1 ? 1 : 0,
         isGrounded: (flags & 2) !== 0,
         isHeld: (flags & 4) !== 0,
         isBoosting: (flags & 8) !== 0,

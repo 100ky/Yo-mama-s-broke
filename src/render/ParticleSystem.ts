@@ -22,6 +22,12 @@ interface Particle {
 
 const SPARK_A = new THREE.Color(0xffb732);
 const SPARK_B = new THREE.Color(0xff6b2b);
+const DRIFT_T1_A = new THREE.Color(0x38bdf8);
+const DRIFT_T1_B = new THREE.Color(0xe0f2fe);
+const DRIFT_T2_A = new THREE.Color(0xff4d1a);
+const DRIFT_T2_B = new THREE.Color(0xfff066);
+const BOOST_A = new THREE.Color(0x22d3ee);
+const BOOST_B = new THREE.Color(0xfef08a);
 const DUST = new THREE.Color(0xf1e6c8);
 const SHIELD_A = new THREE.Color(0x38bdf8);
 const SHIELD_B = new THREE.Color(0xe0f2fe);
@@ -151,13 +157,30 @@ export class ParticleSystem {
           car.isDrifting &&
           car.isGrounded &&
           car.speed > 8 &&
-          this.frameTick % 2 === 0
+          (car.driftLevel === 2 || this.frameTick % 2 === 0)
         ) {
           const backX = Math.sin(car.yaw);
           const backZ = Math.cos(car.yaw);
           const side = (this.frameTick + i) % 4 < 2 ? -0.65 : 0.65;
           const rightX = Math.cos(car.yaw) * side;
           const rightZ = -Math.sin(car.yaw) * side;
+          const isEven = (this.frameTick + i) % 2 === 0;
+          const sparkColor =
+            car.driftLevel === 2
+              ? isEven
+                ? DRIFT_T2_A
+                : DRIFT_T2_B
+              : car.driftLevel === 1
+                ? isEven
+                  ? DRIFT_T1_A
+                  : DRIFT_T1_B
+                : isEven
+                  ? SPARK_A
+                  : SPARK_B;
+          const sparkSize =
+            car.driftLevel === 2 ? 1.15 : car.driftLevel === 1 ? 0.95 : 0.75;
+          const sparkLife =
+            car.driftLevel === 2 ? 0.32 : car.driftLevel === 1 ? 0.28 : 0.24;
           this.emit(
             car.position.x + backX * 0.8 + rightX,
             car.position.y + 0.15,
@@ -165,9 +188,26 @@ export class ParticleSystem {
             backX * 4 + rightX * 3,
             2.4 + ((this.frameTick * 7) % 3) * 0.9,
             backZ * 4 + rightZ * 3,
-            0.75,
-            0.24,
-            (this.frameTick + i) % 2 === 0 ? SPARK_A : SPARK_B,
+            sparkSize,
+            sparkLife,
+            sparkColor,
+          );
+        }
+
+        if (!prevCar.isBoosting && car.isBoosting) {
+          const backX = Math.sin(car.yaw);
+          const backZ = Math.cos(car.yaw);
+          this.burst(
+            car.position.x + backX * 0.9,
+            car.position.y + 0.35,
+            car.position.z + backZ * 0.9,
+            8,
+            6.5,
+            3.2,
+            0.95,
+            0.3,
+            BOOST_A,
+            BOOST_B,
           );
         }
 

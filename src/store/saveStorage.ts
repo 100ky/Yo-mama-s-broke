@@ -143,12 +143,22 @@ export function writeSave(data: SaveData): void {
 }
 
 export function exportSaveCode(data: SaveData): string {
-  return window.btoa(JSON.stringify(data));
+  const bytes = new TextEncoder().encode(JSON.stringify(data));
+  let binary = '';
+  for (const byte of bytes) {
+    binary += String.fromCharCode(byte);
+  }
+  return window.btoa(binary);
 }
 
 export function importSaveCode(code: string): SaveData | null {
   try {
-    const save = readSave(window.atob(code.trim()));
+    const binary = window.atob(code.trim());
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    const save = readSave(new TextDecoder().decode(bytes));
     if (save) writeSave(save);
     return save;
   } catch {

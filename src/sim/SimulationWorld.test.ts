@@ -1335,3 +1335,88 @@ describe('SimulationWorld with more cars', () => {
     );
   });
 });
+
+describe('drift mini-turbo', () => {
+  const flatArena = {
+    ...createTrack({
+      id: 'drift-test',
+      name: 'Drift Test',
+      note: 'Wide flat oval for drift tests',
+      laps: 1,
+      roadHalfWidth: 40,
+      corners: [
+        { x: 0, z: 0, radius: 50 },
+        { x: 400, z: 0, radius: 50 },
+        { x: 400, z: 400, radius: 50 },
+        { x: 0, z: 400, radius: 50 },
+      ],
+    }),
+    boostPads: [],
+  };
+
+  it('charges driftLevel to 1 and 2 while steering and grants a boost on release', async () => {
+    await withWorld(
+      (world) => {
+        skipCountdown(world);
+        for (let i = 0; i < 60; i += 1) {
+          world.step([FULL_THROTTLE]);
+        }
+
+        let sawMini = false;
+        let sawSuper = false;
+        for (let i = 0; i < 110; i += 1) {
+          const [car] = world.step([
+            { throttle: 1, steer: i % 20 < 10 ? 0.35 : -0.35, drift: true },
+          ]).cars;
+          if (car.driftLevel === 1) sawMini = true;
+          if (car.driftLevel === 2) sawSuper = true;
+        }
+        expect(sawMini).toBe(true);
+        expect(sawSuper).toBe(true);
+
+        const [released] = world.step([FULL_THROTTLE]).cars;
+        expect(released.driftLevel).toBe(0);
+        expect(released.isBoosting).toBe(true);
+      },
+      ['drifter'],
+      flatArena,
+    );
+  });
+
+  it('does not charge on straight-line drift and cancels charge on braking', async () => {
+    await withWorld(
+      (world) => {
+        skipCountdown(world);
+        for (let i = 0; i < 60; i += 1) {
+          world.step([FULL_THROTTLE]);
+        }
+
+        let beforeRelease: CarSnapshot | undefined;
+        for (let i = 0; i < 80; i += 1) {
+          const [car] = world.step([
+            { throttle: 1, steer: 0, drift: true },
+          ]).cars;
+          expect(car.driftLevel).toBe(0);
+          beforeRelease = car;
+        }
+        const [straightReleased] = world.step([FULL_THROTTLE]).cars;
+        expect(beforeRelease?.isBoosting).toBe(false);
+        expect(straightReleased.isBoosting).toBe(false);
+
+        for (let i = 0; i < 60; i += 1) {
+          world.step([
+            { throttle: 1, steer: i % 20 < 10 ? 0.35 : -0.35, drift: true },
+          ]);
+        }
+        const [braked] = world.step([
+          { throttle: -1, steer: 0.35, drift: true },
+        ]).cars;
+        expect(braked.driftLevel).toBe(0);
+        const [afterBrake] = world.step([FULL_THROTTLE]).cars;
+        expect(afterBrake.isBoosting).toBe(false);
+      },
+      ['drifter'],
+      flatArena,
+    );
+  });
+});

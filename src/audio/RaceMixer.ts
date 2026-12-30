@@ -208,18 +208,21 @@ export class RaceMixer {
     let skidVolume = 0;
     let scrapeVolume = 0;
     let effectPace = 0;
+    let maxDriftLevel = 0;
     for (const playerIndex of this.playerIndices) {
       const player = cars[playerIndex];
       const pace = player.speed / DRAWN_SPEED;
       const isScraping = player.impact > 0 && player.impact < MIN_HIT;
-      if (player.isDrifting)
+      if (player.isDrifting) {
         skidVolume = Math.max(skidVolume, Math.min(1, pace));
+        maxDriftLevel = Math.max(maxDriftLevel, player.driftLevel);
+      }
       if (isScraping)
         scrapeVolume = Math.max(scrapeVolume, Math.min(1, 2 * pace));
       effectPace = Math.max(effectPace, pace);
     }
     const rate = 0.8 + 0.2 * effectPace;
-    this.follow(this.skid, skidVolume, rate, 0);
+    this.follow(this.skid, skidVolume, rate + maxDriftLevel * 0.14, 0);
     this.follow(this.scrape, scrapeVolume, rate, 0);
 
     this.hits.length = 0;
