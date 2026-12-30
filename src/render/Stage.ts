@@ -207,7 +207,7 @@ export class Stage {
     this.things.hideFar(camera);
     // Rivals that would hide the player's toy become see-through
     for (const rig of this.rigs) {
-      rig.fadeNear(camera);
+      rig.adaptToCamera(camera);
     }
     this.overheadBadges.adaptToCamera(camera);
   }

@@ -1,7 +1,9 @@
 import type { BotSkill } from './BotController';
 import { PLAYER_CAR_ID, SECOND_PLAYER_CAR_ID } from './types';
 
-export type ToyKind = 'tin-car' | 'duck' | 'engine' | 'robot';
+/** The last two are alive, but no bigger than the toys. */
+export type ToyKind =
+  'tin-car' | 'duck' | 'engine' | 'robot' | 'guinea-pig' | 'rabbit';
 
 export interface ToyDefinition {
   kind: ToyKind;
@@ -26,13 +28,18 @@ export const TOYS: readonly ToyDefinition[] = [
   { kind: 'tin-car', name: 'Autíčko', note: 'Plechové, na klíček' },
   { kind: 'duck', name: 'Kačenka', note: 'Dřevěná, na klíček' },
   { kind: 'engine', name: 'Mašinka', note: 'Funí, kouří a houká' },
-  { kind: 'robot', name: 'Robot', note: 'Na přepínač, pípá' },
+  { kind: 'robot', name: 'Robot', note: 'Plechový, bliká a pípá' },
+  { kind: 'guinea-pig', name: 'Morče', note: 'Živé, kvičí a cupitá' },
+  // As a bot it gets the fastest skill
+  { kind: 'rabbit', name: 'Králík', note: 'Živý, běhá jak o závod' },
 ];
 
 /** From the front of the grid to the back. */
 const BOTS: readonly BotSkill[] = [
   { pace: 20.5, lane: -2, aggression: 0.45, clumsiness: 0.8 },
+  { pace: 21.2, lane: 1, aggression: 0.5, clumsiness: 0.75 },
   { pace: 22.0, lane: 2, aggression: 0.55, clumsiness: 0.7 },
+  { pace: 22.7, lane: -1, aggression: 0.65, clumsiness: 0.6 },
   { pace: 23.4, lane: 0, aggression: 0.75, clumsiness: 0.55 },
 ];
 

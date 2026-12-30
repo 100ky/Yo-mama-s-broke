@@ -10,6 +10,8 @@ import {
   TUNE_NAMES,
 } from './tunes';
 
+const ON = { isMusicOff: false };
+
 describe('tunes', () => {
   it.each(TUNE_NAMES)('%s has a melody as long as its chords', (name) => {
     const melody = readMelody(name);
@@ -30,19 +32,30 @@ describe('tunes', () => {
 
   it('plays another tune on every track, but not in the countdown', () => {
     const tunes = TRACKS.map((track) =>
-      getTune({ phase: 'racing', countdown: 0, track }),
+      getTune({ ...ON, phase: 'racing', countdown: 0, track }),
     );
     expect(tunes).not.toContain(null);
     expect(new Set(tunes).size).toBe(TRACKS.length);
     const track = SNACK_TRACK;
-    expect(getTune({ phase: 'racing', countdown: 3, track })).toBeNull();
-    expect(getTune({ phase: 'paused', countdown: 0, track })).toBeNull();
-    expect(getTune({ phase: 'finished', countdown: 0, track })).toBeNull();
+    expect(getTune({ ...ON, phase: 'racing', countdown: 3, track })).toBeNull();
+    expect(getTune({ ...ON, phase: 'paused', countdown: 0, track })).toBeNull();
+    expect(
+      getTune({ ...ON, phase: 'finished', countdown: 0, track }),
+    ).toBeNull();
+  });
+
+  it('stays silent after the player has turned the music off', () => {
+    const track = SNACK_TRACK;
+    for (const phase of ['menu', 'racing'] as const) {
+      const state = { phase, countdown: 0, track };
+      expect(getTune({ ...state, isMusicOff: false })).not.toBeNull();
+      expect(getTune({ ...state, isMusicOff: true })).toBeNull();
+    }
   });
 
   it('keeps the tune of the menu when the player picks a track', () => {
     const [here, there] = [SNACK_TRACK, AQUARIUM_TRACK].map((track) =>
-      getTune({ phase: 'menu', countdown: 0, track }),
+      getTune({ ...ON, phase: 'menu', countdown: 0, track }),
     );
     expect(here).not.toBeNull();
     expect(there).toBe(here);

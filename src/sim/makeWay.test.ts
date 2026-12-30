@@ -162,12 +162,12 @@ describe('makeWay scoring', () => {
     expect(result.breakdown[0]).toMatchObject({
       id: 'p1',
       place: 1,
-      placePoints: 4,
+      placePoints: 5,
       checkpointBonus: 2,
       noFallBonus: 1,
-      roundTotal: 7,
+      roundTotal: 8,
       prevScore: 8,
-      newScore: 15,
+      newScore: 16,
     });
     expect(result.breakdown[2].noFallBonus).toBe(0);
     expect(result.winnerId).toBe('p1');
@@ -182,7 +182,7 @@ describe('makeWay scoring', () => {
         { id: 'b2', totalMs: 13000 },
         { id: 'b3', totalMs: 14000 },
       ],
-      { p1: 10, b1: 11, b2: 6, b3: 4 },
+      { p1: 9, b1: 10, b2: 6, b3: 4 },
       { checkpointLeaders: ['p1'], rescuedCarIds: ['p1'] },
       15,
     );

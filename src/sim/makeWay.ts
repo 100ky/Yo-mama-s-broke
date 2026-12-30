@@ -78,11 +78,11 @@ export const TARGET_SCORE_OPTIONS = [10, 15, 20] as const;
 export type TargetScore = (typeof TARGET_SCORE_OPTIONS)[number];
 export const DEFAULT_TARGET_SCORE: TargetScore = 15;
 
-export const ROUND_PLACE_POINTS = [4, 3, 2, 1] as const;
+export const ROUND_PLACE_POINTS = [5, 4, 3, 2, 1, 0] as const;
 export const CHECKPOINT_BONUS_POINTS = 1;
 export const NO_FALL_BONUS_POINTS = 1;
-export const ROUND_PRIZE_MONEY = [30, 20, 10, 5] as const;
-export const TOURNAMENT_PRIZE_MONEY = [150, 90, 45, 20] as const;
+export const ROUND_PRIZE_MONEY = [30, 20, 14, 10, 7, 5] as const;
+export const TOURNAMENT_PRIZE_MONEY = [150, 90, 60, 40, 30, 20] as const;
 
 export function getTrackModMeta(kind: TrackModKind): TrackModMeta {
   return MOD_META_MAP.get(kind) ?? TRACK_MODS[0];
@@ -247,7 +247,7 @@ export function scoreMakeWayRound(
   const nextScores: Record<string, number> = { ...prevScores };
   const breakdown: RoundScoreEntry[] = standings.map(({ id }, index) => {
     const place = index + 1;
-    const placePoints = ROUND_PLACE_POINTS[index] ?? 1;
+    const placePoints = ROUND_PLACE_POINTS[index] ?? 0;
     const checkpointBonus =
       bonuses.checkpointLeaders.filter((leader) => leader === id).length *
       CHECKPOINT_BONUS_POINTS;

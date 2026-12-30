@@ -24,6 +24,8 @@ const KEY_TURN = 0.35;
 const GHOST_DISTANCE = 3.6;
 const SOLID_DISTANCE = 5.4;
 const GHOST_OPACITY = 0.2;
+/** Farther from the camera nobody would notice the shadow of a toy [m]. */
+const SHADOW_DISTANCE = 38;
 
 /**
  * Racing toy that follows one simulated car. Subclasses put the parts together
@@ -36,7 +38,7 @@ export abstract class CarVisualRig {
   /** Where a child's hand reaches during the 3-2-1 start countdown. */
   abstract readonly starter: THREE.Object3D;
   /** How the toy gets started on the grid. */
-  abstract readonly starterKind: 'key' | 'switch' | 'steam';
+  abstract readonly starterKind: 'key' | 'switch' | 'steam' | 'pet';
   /** Where a hand that carries the toy has its palm [m above the ground]. */
   abstract readonly gripHeight: number;
   readonly root = new THREE.Group();
@@ -50,6 +52,7 @@ export abstract class CarVisualRig {
   protected readonly bodyTilt = new THREE.Group();
   protected readonly upgradeAnchors: UpgradeAnchors = DEFAULT_UPGRADE_ANCHORS;
   private readonly detachableParts: THREE.Mesh[] = [];
+  private readonly casters: THREE.Mesh[] = [];
   private upgradeMesh: THREE.Mesh | null = null;
   private lastDamageMask = 0;
   private rattleTime = 0;
@@ -142,6 +145,7 @@ export abstract class CarVisualRig {
     part.name = name;
     part.position.set(x, y, z);
     part.castShadow = castShadow;
+    if (castShadow) this.casters.push(part);
     part.receiveShadow = true;
     parent.add(part);
     return part;
@@ -253,9 +257,15 @@ export abstract class CarVisualRig {
     this.animate(driven, car, dt);
   }
 
-  /** Becomes a ghost right in front of the camera, so that it hides nothing. */
-  fadeNear(camera: THREE.Vector3): void {
+  /**
+   * Becomes a ghost right in front of the camera, so that it hides nothing, and
+   * loses its shadow in the distance.
+   */
+  adaptToCamera(camera: THREE.Vector3): void {
     const distance = camera.distanceTo(this.root.position);
+    for (const caster of this.casters) {
+      caster.castShadow = distance < SHADOW_DISTANCE;
+    }
     this.material.opacity = THREE.MathUtils.lerp(
       GHOST_OPACITY,
       1,

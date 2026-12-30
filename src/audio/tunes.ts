@@ -136,7 +136,12 @@ export function getTune({
   phase,
   countdown,
   track,
-}: Pick<GameStoreState, 'phase' | 'countdown' | 'track'>): TuneName | null {
+  isMusicOff,
+}: Pick<
+  GameStoreState,
+  'phase' | 'countdown' | 'track' | 'isMusicOff'
+>): TuneName | null {
+  if (isMusicOff) return null;
   if (phase === 'menu' || phase === 'building') return MENU_TUNE;
   if (phase === 'racing' && countdown === 0) {
     return TRACK_TUNES[track.id] ?? null;

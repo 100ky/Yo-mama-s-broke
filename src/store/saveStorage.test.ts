@@ -13,6 +13,7 @@ const SAVE: SaveData = {
   version: 2,
   bestLapsMs: { snack: 15_000, aquarium: 17_500 },
   muted: true,
+  isMusicOff: true,
   toy: 'duck',
   toy2: 'robot',
   trackId: 'aquarium',
@@ -26,6 +27,8 @@ const SAVE: SaveData = {
     'bot-1': { money: 25, upgrades: { sturdy: 1, spring: 0, wheels: 0 } },
     'bot-2': { money: 50, upgrades: { sturdy: 0, spring: 0, wheels: 1 } },
     'bot-3': { money: 10, upgrades: { sturdy: 0, spring: 1, wheels: 0 } },
+    'bot-4': { money: 5, upgrades: { sturdy: 1, spring: 1, wheels: 0 } },
+    'bot-5': { money: 0, upgrades: { sturdy: 0, spring: 2, wheels: 0 } },
   },
 };
 

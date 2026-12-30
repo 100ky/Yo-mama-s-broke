@@ -18,7 +18,9 @@ export interface BotSpendResult {
   readonly bought: readonly UpgradeStat[];
 }
 
-export const BOT_IDS = ['bot-1', 'bot-2', 'bot-3'] as const;
+export const BOT_IDS = ['bot-1', 'bot-2', 'bot-3', 'bot-4', 'bot-5'] as const;
+/** Saves from before the animals came only have this many bots. */
+const FIRST_BOTS = 3;
 
 export const UPGRADE_STAT_LABELS: Readonly<Record<UpgradeStat, string>> = {
   sturdy: 'Šroubky',
@@ -40,14 +42,18 @@ export const DEFAULT_BOT_ECONOMIES: BotEconomies = {
   'bot-1': DEFAULT_ECONOMY,
   'bot-2': DEFAULT_ECONOMY,
   'bot-3': DEFAULT_ECONOMY,
+  'bot-4': DEFAULT_ECONOMY,
+  'bot-5': DEFAULT_ECONOMY,
 };
 export const UPGRADE_COSTS: readonly number[] = [60, 130, 220, 350];
-export const PRIZE_MONEY: readonly number[] = [120, 70, 35, 15];
+export const PRIZE_MONEY: readonly number[] = [120, 70, 45, 30, 20, 15];
 
 const BOT_PREFERENCES: Readonly<Record<string, readonly UpgradeStat[]>> = {
   'bot-1': ['sturdy', 'wheels', 'spring'],
   'bot-2': ['wheels', 'spring', 'sturdy'],
   'bot-3': ['spring', 'sturdy', 'wheels'],
+  'bot-4': ['wheels', 'sturdy', 'spring'],
+  'bot-5': ['spring', 'wheels', 'sturdy'],
 };
 const DEFAULT_PREFERENCE: readonly UpgradeStat[] = [
   'sturdy',
@@ -253,8 +259,10 @@ export function sanitizeBotEconomies(raw: unknown): BotEconomies | undefined {
   const record = raw as Record<string, unknown>;
   let validCount = 0;
   const result: Record<string, RacerEconomy> = {};
-  for (const id of BOT_IDS) {
-    const clean = sanitizeEconomy(record[id]);
+  for (const [i, id] of BOT_IDS.entries()) {
+    // Newcomers are as well off as the bots who have raced for a while
+    const savedId = id in record ? id : BOT_IDS[i % FIRST_BOTS];
+    const clean = sanitizeEconomy(record[savedId]);
     if (clean !== undefined) {
       result[id] = clean;
       validCount += 1;

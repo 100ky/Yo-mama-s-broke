@@ -5,7 +5,7 @@ import type { CarSnapshot, WorldSnapshot } from '../sim/types';
 import { RaceMixer } from './RaceMixer';
 
 const TOY_RACERS = lineUpRacers('tin-car');
-const [DUCK, ENGINE, ROBOT, PLAYER] = [0, 1, 2, 3];
+const [DUCK, ENGINE, ROBOT, PLAYER] = [0, 1, 2, 5];
 
 /** The player's car stands at the origin and faces -Z, the toys are far away. */
 function race(
@@ -168,6 +168,24 @@ describe('RaceMixer', () => {
     }
     mixer.update(bump, true);
     expect(names(mixer)).toEqual(['clank']);
+  });
+
+  it('does not clank when somebody bumps into an animal', () => {
+    const racers = lineUpRacers('rabbit');
+    const mixer = new RaceMixer(racers);
+    const cars = race().cars.slice(0, 2);
+    const me = racers.length - 1;
+    const grid = racers.map((_, i) => ({
+      ...cars[0],
+      position: { x: 0, y: 0, z: i === me ? 0 : -50 * (i + 1) },
+      impact: 0,
+    }));
+    mixer.reset();
+    mixer.update({ ...race(), cars: grid }, true);
+    grid[me] = { ...grid[me], impact: 6 };
+    grid[0] = { ...grid[0], position: { x: 1.8, y: 0, z: 0 }, impact: 6 };
+    mixer.update({ ...race(), cars: grid }, true);
+    expect(names(mixer)[0]).toBe('thump');
   });
 
   it('has no words for a light touch or a quarrel of two others', () => {

@@ -132,6 +132,8 @@ export interface GameStoreState {
   p2MaxHp: number;
   p2Wear: number;
   muted: boolean;
+  /** The tunes are off while the toys still sound. */
+  isMusicOff: boolean;
   /** Wallet balance earned by player 1 [Kč]. */
   money: number;
   /** Player 1 garage upgrade levels; everyone starts broke (0/0/0). */
@@ -206,6 +208,7 @@ export interface GameStoreState {
   returnToMenu: () => void;
   setTelemetry: (telemetry: GameTelemetry) => void;
   toggleMuted: () => void;
+  toggleMusic: () => void;
 }
 
 /** Where the record of a track is saved. A track with another layout has a new one. */
@@ -286,6 +289,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   p2MaxHp: buildFromUpgrades(save.p2Upgrades ?? DEFAULT_UPGRADES).maxHp,
   p2Wear: 0,
   muted: save.muted,
+  isMusicOff: save.isMusicOff ?? false,
   money: save.money ?? 0,
   upgrades: save.upgrades ?? DEFAULT_UPGRADES,
   lastPayout: 0,
@@ -828,12 +832,14 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     }),
   setTelemetry: (telemetry) => set(telemetry),
   toggleMuted: () => set((state) => ({ muted: !state.muted })),
+  toggleMusic: () => set((state) => ({ isMusicOff: !state.isMusicOff })),
 }));
 
 useGameStore.subscribe((state, previous) => {
   const {
     bestLapsMs,
     muted,
+    isMusicOff,
     racers,
     classicTrack,
     playerCount,
@@ -848,6 +854,7 @@ useGameStore.subscribe((state, previous) => {
   if (
     bestLapsMs !== previous.bestLapsMs ||
     muted !== previous.muted ||
+    isMusicOff !== previous.isMusicOff ||
     racers !== previous.racers ||
     classicTrack !== previous.classicTrack ||
     playerCount !== previous.playerCount ||
@@ -863,6 +870,7 @@ useGameStore.subscribe((state, previous) => {
       version: 2,
       bestLapsMs,
       muted,
+      isMusicOff,
       toy: getPlayerToy(state),
       toy2: secondToy,
       trackId: classicTrack.id,

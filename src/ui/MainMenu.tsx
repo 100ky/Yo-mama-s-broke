@@ -21,8 +21,13 @@ import { LEAFLET_SHARE } from '../store/menuLayout';
 import { formatTime } from './formatTime';
 import { GarageModal } from './GarageModal';
 import { KeySettingsModal } from './KeySettingsModal';
+import { MusicButton, MuteButton } from './SoundButtons';
 import { ToyPicture } from './ToyPicture';
 import { TrackPlan } from './TrackPlan';
+
+/** Their touch areas reach out to where there is nothing else to touch. */
+const soundButtonClass =
+  'relative shrink-0 cursor-pointer rounded-[0.4em] after:absolute after:-inset-x-1 after:-inset-y-2.5';
 
 interface MainMenuProps {
   onStart: () => void;
@@ -178,13 +183,13 @@ export function MainMenu({ onStart }: MainMenuProps) {
         <header className="flex items-start justify-between gap-[0.8em]">
           {/* On phones the money is on the same line, the title gets what is left */}
           <div className="@container min-w-0 flex-1 roomy:@container-normal roomy:flex-none">
-            <h1 className="misprint font-toy text-[min(3.4em,9.1cqi)] leading-none whitespace-nowrap roomy:text-[4.8em] roomy:leading-[0.95]">
+            <h1 className="misprint font-toy text-[min(3.4em,9.1cqi)] leading-none whitespace-nowrap roomy:text-[4.5em] roomy:leading-[0.95]">
               Yo Mama's <br className="hidden roomy:block" />
               Broke
             </h1>
           </div>
           <div className="flex min-w-0 flex-col items-end gap-[0.35em]">
-            <div className="flex items-center gap-[0.55em]">
+            <div className="flex items-center gap-[0.55em] roomy:flex-col roomy:items-end roomy:gap-[0.5em]">
               <button
                 type="button"
                 onClick={() => setIsGarageOpen(true)}
@@ -199,18 +204,27 @@ export function MainMenu({ onStart }: MainMenuProps) {
                   Dílna
                 </span>
               </button>
-              <MuteButton />
+              <div className="flex items-center gap-[0.55em]">
+                <p className="hidden text-right font-sans text-[1.05em] leading-tight font-bold text-ink-light roomy:block">
+                  {wealth.title}
+                </p>
+                <MusicButton
+                  className={soundButtonClass}
+                  iconClassName="w-[2.5em]"
+                />
+                <MuteButton
+                  className={soundButtonClass}
+                  iconClassName="w-[2.7em]"
+                />
+              </div>
             </div>
-            <p className="hidden text-right font-sans text-[1.05em] leading-tight font-bold text-ink-light roomy:block">
-              {wealth.title}
-            </p>
-            <p className="hidden text-right font-toy text-[1.55em] leading-tight roomy:block">
+            <p className="hidden text-right font-toy text-[1.4em] leading-tight roomy:block">
               Závody hraček po celém bytě
             </p>
           </div>
         </header>
 
-        <fieldset className="grid max-h-[17em] min-h-0 flex-10 grid-cols-4 gap-[0.9em]">
+        <fieldset className="grid max-h-[17em] min-h-0 flex-10 grid-cols-6 gap-[0.7em] portrait:max-h-[24em] portrait:flex-18 portrait:grid-cols-3">
           <legend className="sr-only">Hračka</legend>
           {TOYS.map(({ kind, name, note }) => {
             const isP1 = kind === pickedToy;
@@ -432,7 +446,7 @@ function Offer({
   children,
 }: OfferProps) {
   return (
-    <label className="halftone relative flex min-h-0 min-w-0 cursor-pointer flex-col items-center bg-white px-[0.6em] pt-[0.9em] pb-[0.5em] text-center">
+    <label className="halftone relative flex min-h-0 min-w-0 cursor-pointer flex-col items-center bg-white px-[0.45em] pt-[0.9em] pb-[0.5em] text-center">
       <input
         type="radio"
         name={group}
@@ -444,7 +458,11 @@ function Offer({
         className="peer sr-only"
       />
       <span className="relative block min-h-0 w-full flex-1">{children}</span>
-      <span className="relative font-toy text-[1.7em] leading-tight decoration-crayon decoration-[0.14em] underline-offset-[0.14em] pointer-fine:peer-focus-visible:underline">
+      <span
+        className={`relative font-toy leading-tight decoration-crayon decoration-[0.14em] underline-offset-[0.14em] pointer-fine:peer-focus-visible:underline ${
+          group === 'toy' ? 'text-[1.2em]' : 'text-[1.7em]'
+        }`}
+      >
         {name}
       </span>
       <span className="relative hidden pb-[0.3em] text-[1.05em] leading-tight font-medium roomy:block">
@@ -524,36 +542,5 @@ function WindUpKeyIcon() {
       </g>
       <path d="M-3 6.5H3V10H-3Z" fill="currentColor" />
     </svg>
-  );
-}
-
-/** Its touch area reaches up and to the left, where it has nothing to cover. */
-function MuteButton() {
-  const muted = useGameStore((s) => s.muted);
-  const toggleMuted = useGameStore((s) => s.toggleMuted);
-
-  return (
-    <button
-      type="button"
-      aria-pressed={!muted}
-      aria-label="Zvuk"
-      onClick={toggleMuted}
-      className="relative shrink-0 cursor-pointer rounded-[0.4em] after:absolute after:-right-2 after:-bottom-2 after:size-14"
-    >
-      <svg viewBox="0 0 24 24" aria-hidden="true" className="w-[3em]">
-        <path d="M3 9v6h4l6 5V4L7 9Z" fill="currentColor" />
-        <path
-          d={
-            muted
-              ? 'M16 9l6 6M22 9l-6 6'
-              : 'M16.5 8.5a5 5 0 0 1 0 7M19 6a9 9 0 0 1 0 12'
-          }
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={2.3}
-          strokeLinecap="round"
-        />
-      </svg>
-    </button>
   );
 }

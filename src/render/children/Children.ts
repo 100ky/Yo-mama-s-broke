@@ -24,7 +24,7 @@ import {
   SITTING,
   STANDING,
 } from './Child';
-import { Rescuer } from './Rescuer';
+import { FRIENDS, Rescuer } from './Rescuer';
 
 /** Place from which a child watches the race every now and then. */
 export interface Lookout {
@@ -62,6 +62,16 @@ interface Watcher {
   lookout: Lookout | null;
   /** 0 hidden, 1 all the way up. */
   presence: number;
+}
+
+/** Friend who only takes care of one toy at the start. */
+interface Helper {
+  child: Child;
+  /** The hand on the toy, and the other one. */
+  arm: Arm;
+  free: Arm;
+  side: number;
+  slot: number;
 }
 
 const POSTURES: Record<Lookout['posture'], Posture> = {
@@ -106,6 +116,14 @@ const PINCH_REACH = 3.5;
 const PINCH_ANGLE = 0.5;
 /** The children kneel this far from the centreline during the start [m]. */
 const START_LATERAL = 14.2;
+/** Two children have hands for this many toys at the back of the grid. */
+const SERVED_TOYS = 4;
+/** Distances from the start line to the first toy and between them [m]. */
+const GRID_START = 8;
+const GRID_STEP = 2.6;
+/** A helper kneels this far in front of its toy [m]. */
+const HELPER_AHEAD = 3.4;
+const ON_THE_KNEE = { hands: 'edge', edge: [4.6, 5.2] } as const;
 /** They cheer this long after the start [ms]. */
 const CHEER_MS = 2600;
 /** Moves of the hands from one thing to another [1/s]. */
@@ -134,6 +152,9 @@ export class Children {
   private readonly lookouts: readonly Lookout[];
   private readonly playerIndices: readonly number[];
   private readonly watchers: readonly Watcher[];
+  private readonly helpers: readonly Helper[];
+  /** The first toy on the grid that the watchers take care of. */
+  private readonly firstSlot: number;
   private readonly rescuers: readonly Rescuer[];
   private readonly prng = createPrng(12);
   /** Lookouts that somebody was, or was not, sent to in this lap. */
@@ -200,8 +221,21 @@ export class Children {
         presence: 1,
       },
     ];
+    this.firstSlot = Math.max(0, rigs.length - SERVED_TOYS);
+    this.helpers = rigs.slice(0, this.firstSlot).map((_, slot) => {
+      const child = new Child(FRIENDS[(slot + 4) % FRIENDS.length]);
+      const isLeft = slot % 2 === 0;
+      return {
+        child,
+        arm: isLeft ? child.right : child.left,
+        free: isLeft ? child.left : child.right,
+        side: isLeft ? -1 : 1,
+        slot,
+      };
+    });
     this.rescuers = rigs.map((_, i) => new Rescuer(i));
-    for (const { mesh } of [boy, girl, ...this.rescuers]) {
+    const helpers = this.helpers.map(({ child }) => child);
+    for (const { mesh } of [boy, girl, ...helpers, ...this.rescuers]) {
       this.root.add(mesh);
     }
 
@@ -231,31 +265,39 @@ export class Children {
     this.shown = null;
     this.isAtStart = true;
     this.isDecided.fill(false);
-    const line = this.track.samples[0];
     this.watchers.forEach((watcher, i) => {
-      const { child, side } = watcher;
-      const { x, y, z } = offsetFromCentre(line, side * START_LATERAL);
       // In the middle between the two toys on this side of the grid
-      const behind = 10.6 + i * 2.6;
-      child.mesh.position.set(
-        x - line.dirX * behind,
-        y,
-        z - line.dirZ * behind,
-      );
-      child.mesh.rotation.y = Math.atan2(-line.dirZ * side, line.dirX * side);
-      child.mesh.visible = true;
-      child.mesh.castShadow = true;
-      child.surprise = 0;
-      child.setPosture(KNEELING);
+      const slot = this.firstSlot + i + 1;
+      this.kneelAtStart(watcher, GRID_START + slot * GRID_STEP);
       watcher.lookout = null;
       watcher.presence = 1;
     });
+    for (const helper of this.helpers) {
+      const toy = GRID_START + helper.slot * GRID_STEP;
+      this.kneelAtStart(helper, toy - HELPER_AHEAD);
+      // Too far in front of the player for its cost
+      helper.child.mesh.castShadow = false;
+    }
     for (const rescuer of this.rescuers) {
       rescuer.reset();
     }
     for (const rig of this.rigs) {
       rig.windUp = 0;
     }
+  }
+
+  private kneelAtStart(
+    { child, side }: Pick<Watcher, 'child' | 'side'>,
+    behind: number,
+  ): void {
+    const line = this.track.samples[0];
+    const { x, y, z } = offsetFromCentre(line, side * START_LATERAL);
+    child.mesh.position.set(x - line.dirX * behind, y, z - line.dirZ * behind);
+    child.mesh.rotation.y = Math.atan2(-line.dirZ * side, line.dirX * side);
+    child.mesh.visible = true;
+    child.mesh.castShadow = true;
+    child.surprise = 0;
+    child.setPosture(KNEELING);
   }
 
   /** Call when the toys are already where they should be drawn. */
@@ -265,6 +307,9 @@ export class Children {
     if (race.countdownTicks > 0 || race.timeMs < CHEER_MS) {
       for (const watcher of this.watchers) {
         this.playStart(watcher, snapshot, dt);
+      }
+      for (const helper of this.helpers) {
+        this.helpAtStart(helper, snapshot, dt);
       }
     } else {
       if (this.isAtStart) this.leaveStart();
@@ -288,6 +333,9 @@ export class Children {
     const [boy, girl] = this.watchers;
     const rig = this.rigs[shownIndex];
     if (!this.shown) {
+      for (const { child } of this.helpers) {
+        child.mesh.visible = false;
+      }
       this.gather(boy.child, -17, 5.5, CURIOUS, -0.35);
       this.gather(girl.child, -15, -4.5, SHOWING, 0);
       this.takeToy(rig);
@@ -374,33 +422,64 @@ export class Children {
   // --- The start -------------------------------------------------------------
 
   private playStart(
-    { child, arms, side }: Watcher,
-    { race, cars }: WorldSnapshot,
+    watcher: Watcher,
+    snapshot: WorldSnapshot,
     dt: number,
   ): void {
-    const isRacing = race.countdownTicks === 0;
+    const { child, arms, side } = watcher;
+    const isRacing = snapshot.race.countdownTicks === 0;
+    // The grid alternates between the left and the right side
+    const first = this.firstSlot + (side < 0 ? 0 : 1);
     for (let row = 0; row < arms.length; row += 1) {
-      // The grid alternates between the left and the right side
-      const slot = row * 2 + (side < 0 ? 0 : 1);
-      if (slot >= this.rigs.length) continue;
-      const rig = this.rigs[slot];
-      arms[row].elbowHint.copy(ELBOW_BACK);
-      if (isRacing) {
-        this.cheer(child, arms[row], dt);
-      } else if (cars[slot].isHeld) {
-        this.holdToy(child, arms[row], rig, side);
-      } else {
-        this.windUp(child, arms[row], rig, side, race.countdownTicks, dt);
+      const slot = first + row * 2;
+      if (slot < this.rigs.length) {
+        this.start(child, arms[row], side, slot, snapshot, dt);
       }
-      arms[row].solve();
     }
     child.setPosture(isRacing ? CHEERING : KNEELING);
     child.joy = isRacing ? 1 : 0.45;
-    this.watchToy(
-      child,
-      isRacing ? this.playerIndices[0] : side < 0 ? 0 : 1,
-      dt,
-    );
+    this.watchToy(child, isRacing ? this.playerIndices[0] : first, dt);
+  }
+
+  /** A helper has only one toy to take care of. */
+  private helpAtStart(
+    { child, arm, free, side, slot }: Helper,
+    snapshot: WorldSnapshot,
+    dt: number,
+  ): void {
+    const isRacing = snapshot.race.countdownTicks === 0;
+    child.setPosture(isRacing ? CHEERING : KNEELING);
+    child.joy = isRacing ? 1 : 0.6;
+    this.start(child, arm, side, slot, snapshot, dt);
+    if (isRacing) {
+      this.cheer(child, free, dt);
+    } else {
+      this.rest(child, free, ON_THE_KNEE);
+      this.placeHand(child, free, 1);
+    }
+    free.solve();
+    this.watchToy(child, isRacing ? this.playerIndices[0] : slot, dt);
+  }
+
+  /** What one hand does with one toy. */
+  private start(
+    child: Child,
+    arm: Arm,
+    side: number,
+    slot: number,
+    { race, cars }: WorldSnapshot,
+    dt: number,
+  ): void {
+    const rig = this.rigs[slot];
+    arm.elbowHint.copy(ELBOW_BACK);
+    if (race.countdownTicks === 0) {
+      this.cheer(child, arm, dt);
+    } else if (cars[slot].isHeld) {
+      this.holdToy(child, arm, rig, side);
+    } else {
+      this.windUp(child, arm, rig, side, race.countdownTicks, dt);
+    }
+    arm.solve();
   }
 
   /** The palm is on the roof, the fingers reach over the far side. */
@@ -424,7 +503,7 @@ export class Children {
     arm.bendFingers(HOLDING_HAND);
   }
 
-  /** One turn of the wrist (key), flick (switch), or gentle tap (steam). */
+  /** Turn of the wrist (key), flick (switch), tap (steam) or stroke (pet). */
   private windUp(
     child: Child,
     arm: Arm,
@@ -484,6 +563,25 @@ export class Children {
       return;
     }
 
+    if (rig.starterKind === 'pet') {
+      // From the shoulders to the tail and back above the fur
+      rig.windUp = Math.max(0, turn + turning);
+      const stroke = turning - returning;
+      rig.starter
+        .getWorldPosition(this.wrist)
+        .addScaledVector(this.forward, 1.1 - stroke * 1.1)
+        .addScaledVector(this.up, 0.75 + 0.6 * returning * (1 - returning) * 4)
+        .addScaledVector(this.right, side * 2.5);
+      this.fingers
+        .copy(this.right)
+        .multiplyScalar(-side)
+        .addScaledVector(this.up, -0.2);
+      back.copy(this.up);
+      this.placeHand(child, arm, approach(HAND_RATE, dt));
+      arm.bendFingers(FLAT_HAND);
+      return;
+    }
+
     rig.windUp = 2 * WRIST_TURN * (Math.max(0, turn) + turning);
     // From behind, above and the side, so that players see their toy
     rig.starter
@@ -524,6 +622,9 @@ export class Children {
       watcher.child.mesh.visible = false;
       // Hands on the toys need a shadow, heads far from the road do not
       watcher.child.mesh.castShadow = false;
+    }
+    for (const { child } of this.helpers) {
+      child.mesh.visible = false;
     }
   }
 
@@ -604,7 +705,11 @@ export class Children {
   }
 
   /** Where the hands are while the child only watches. */
-  private rest(child: Child, arm: Arm, { hands, edge }: Lookout): void {
+  private rest(
+    child: Child,
+    arm: Arm,
+    { hands, edge }: Pick<Lookout, 'hands' | 'edge'>,
+  ): void {
     if (hands === 'wave') {
       this.raiseHand(child, arm);
       return;
@@ -681,7 +786,7 @@ export class Children {
   }
 
   dispose(): void {
-    for (const { child } of this.watchers) {
+    for (const { child } of [...this.watchers, ...this.helpers]) {
       child.dispose();
     }
     for (const rescuer of this.rescuers) {

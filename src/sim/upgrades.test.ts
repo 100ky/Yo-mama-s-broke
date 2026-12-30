@@ -19,8 +19,8 @@ describe('upgrades', () => {
   it('pays prize money according to finishing place', () => {
     expect(getPrizeForPlace(1)).toBe(120);
     expect(getPrizeForPlace(2)).toBe(70);
-    expect(getPrizeForPlace(3)).toBe(35);
-    expect(getPrizeForPlace(4)).toBe(15);
+    expect(getPrizeForPlace(3)).toBe(45);
+    expect(getPrizeForPlace(6)).toBe(15);
     expect(getPrizeForPlace(8)).toBe(15);
   });
 
@@ -141,6 +141,9 @@ describe('upgrades', () => {
       'bot-1': { money: 40, upgrades: { sturdy: 1, spring: 0, wheels: 0 } },
       'bot-2': DEFAULT_ECONOMY,
       'bot-3': DEFAULT_ECONOMY,
+      // Those who are not in the save yet start like the first ones
+      'bot-4': { money: 40, upgrades: { sturdy: 1, spring: 0, wheels: 0 } },
+      'bot-5': DEFAULT_ECONOMY,
     });
     expect(sanitizeBotEconomies({})).toBeUndefined();
     expect(sanitizeBotEconomies([])).toBeUndefined();

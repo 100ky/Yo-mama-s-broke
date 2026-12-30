@@ -124,17 +124,17 @@ describe('LocalSession', () => {
     const session = new LocalSession(track, racers, 3);
     await session.init();
     try {
-      const p1Bot = new BotController(track, { pace: 27, lane: 0 }, 1, 2, 2);
+      const p1Bot = new BotController(track, { pace: 27, lane: 0 }, 1, 4, 4);
       let latest = session.getCurrentSnapshot();
-      while (latest.cars[2].lapTimesMs.length === 0) {
+      while (latest.cars[4].lapTimesMs.length === 0) {
         latest = session.step([
           { ...BLIND_DRIVER, ...p1Bot.drive(latest) },
           { tick: 0, throttle: 0, steer: 0, drift: false, useItem: false },
         ]);
       }
 
-      const p1Progress = latest.cars[2].progress;
-      const p2Progress = latest.cars[3].progress;
+      const p1Progress = latest.cars[4].progress;
+      const p2Progress = latest.cars[5].progress;
       for (let i = 0; i < 300; i += 1) {
         latest = session.step([
           { tick: 0, throttle: 0, steer: 0, drift: false, useItem: false },
@@ -142,9 +142,9 @@ describe('LocalSession', () => {
         ]);
       }
       // Finished P1 keeps racing via CO_DRIVER, while P2 stays parked (may get lightly bumped)
-      expect(latest.cars[2].progress).toBeGreaterThan(p1Progress + 70);
-      expect(Math.abs(latest.cars[3].progress - p2Progress)).toBeLessThan(2);
-      expect(latest.cars[3].speed).toBeLessThan(1);
+      expect(latest.cars[4].progress).toBeGreaterThan(p1Progress + 70);
+      expect(Math.abs(latest.cars[5].progress - p2Progress)).toBeLessThan(2);
+      expect(latest.cars[5].speed).toBeLessThan(1);
     } finally {
       session.dispose();
     }

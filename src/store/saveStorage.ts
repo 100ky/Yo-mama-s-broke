@@ -17,6 +17,7 @@ export interface SaveData {
   /** Best laps by the id of the track, followed by its layout if it has one [ms]. */
   bestLapsMs: Readonly<Record<string, number>>;
   muted: boolean;
+  isMusicOff?: boolean;
   /** The last pick in the menu, missing until there is one. */
   toy?: string;
   toy2?: string;
@@ -37,6 +38,7 @@ interface StoredSave {
   bestLapMs?: unknown;
   bestLapsMs?: Record<string, unknown>;
   muted?: unknown;
+  isMusicOff?: unknown;
   toy?: unknown;
   toy2?: unknown;
   trackId?: unknown;
@@ -58,6 +60,7 @@ function readSave(json: string): SaveData | null {
     bestLapMs,
     bestLapsMs,
     muted,
+    isMusicOff,
     toy,
     toy2,
     trackId,
@@ -83,6 +86,7 @@ function readSave(json: string): SaveData | null {
     toy: asText(toy),
     trackId: asText(trackId),
   };
+  if (isMusicOff === true) save.isMusicOff = true;
   const savedToy2 = asText(toy2);
   if (savedToy2 !== undefined) save.toy2 = savedToy2;
   if (playerCount === 1 || playerCount === 2) save.playerCount = playerCount;

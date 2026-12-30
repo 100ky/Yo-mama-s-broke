@@ -5,6 +5,7 @@ import { useGameStore } from '../store/gameStore';
 import { KeySettingsModal } from './KeySettingsModal';
 import { LapPanel } from './LapPanel';
 import { RaceMessage } from './RaceMessage';
+import { MusicButton, MuteButton } from './SoundButtons';
 
 const ITEM_META: Readonly<Record<ItemKind, { name: string; icon: string }>> = {
   marble: { name: 'Skleněnka', icon: '🔵' },
@@ -314,19 +315,20 @@ function FrameRate() {
 
 function RaceButtons({ compact = false }: { compact?: boolean }) {
   const phase = useGameStore((s) => s.phase);
-  const muted = useGameStore((s) => s.muted);
   const togglePause = useGameStore((s) => s.togglePause);
-  const toggleMuted = useGameStore((s) => s.toggleMuted);
   const className = `${
     compact ? 'min-h-10 min-w-10' : 'min-h-11 min-w-11'
-  } rounded-xl bg-slate-900/85 px-3 text-xs font-semibold whitespace-nowrap text-slate-100 active:bg-slate-700`;
+  } grid cursor-pointer place-items-center rounded-xl bg-slate-900/85 text-xs font-semibold whitespace-nowrap text-slate-100 active:bg-slate-700 pointer-coarse:min-h-12 pointer-coarse:min-w-12`;
 
   return (
     <div className="pointer-events-auto flex items-center gap-2">
-      <button type="button" onClick={toggleMuted} className={className}>
-        {muted ? 'Zvuk OFF' : 'Zvuk ON'}
-      </button>
-      <button type="button" onClick={togglePause} className={className}>
+      <MusicButton className={className} iconClassName="w-5" />
+      <MuteButton className={className} iconClassName="w-5" />
+      <button
+        type="button"
+        onClick={togglePause}
+        className={`${className} px-3`}
+      >
         {phase === 'paused' ? 'Pokračovat' : 'Pauza'}
       </button>
     </div>

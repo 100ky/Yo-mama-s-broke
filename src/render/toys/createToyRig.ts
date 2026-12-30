@@ -1,6 +1,8 @@
 import type { ToyKind } from '../../sim/racers';
 import type { CarVisualRig } from '../CarVisualRig';
 import { DuckRig } from './DuckRig';
+import { GuineaPigRig } from './GuineaPigRig';
+import { RabbitRig } from './RabbitRig';
 import { RobotRig } from './RobotRig';
 import { SteamEngineRig } from './SteamEngineRig';
 import { TinCarRig } from './TinCarRig';
@@ -10,6 +12,8 @@ const RIGS: Record<ToyKind, new () => CarVisualRig> = {
   duck: DuckRig,
   engine: SteamEngineRig,
   robot: RobotRig,
+  'guinea-pig': GuineaPigRig,
+  rabbit: RabbitRig,
 };
 
 export function createToyRig(toy: ToyKind): CarVisualRig {

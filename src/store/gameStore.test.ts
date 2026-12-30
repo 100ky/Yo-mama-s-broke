@@ -159,7 +159,7 @@ describe('two-player mode and keybindings', () => {
     expect(store().playerCount).toBe(2);
     expect(getPlayerToy(store())).toBe('tin-car');
     expect(getSecondPlayerToy(store())).toBe('duck');
-    expect(store().racers).toHaveLength(4);
+    expect(store().racers).toHaveLength(6);
 
     store().pickToy('duck');
     expect(getPlayerToy(store())).toBe('duck');
@@ -235,7 +235,7 @@ describe('poverty economy and garage upgrades', () => {
     store().startRace();
 
     // P2 finishes 1st (120 Kč), bot-1 2nd (70 Kč -> buys 1 Lv 1 for 60, keeps 10),
-    // P1 3rd (35 Kč), bot-2 4th (15 Kč -> cannot buy yet)
+    // P1 3rd (45 Kč), bot-2 4th (30 Kč -> cannot buy yet)
     const standings = [
       { id: 'player-2', totalMs: 40_000 },
       { id: 'bot-1', totalMs: 41_000 },
@@ -243,15 +243,15 @@ describe('poverty economy and garage upgrades', () => {
       { id: 'bot-2', totalMs: 43_000 },
     ];
     store().finishRace(standings);
-    expect(store().money).toBe(35);
-    expect(store().lastPayout).toBe(35);
+    expect(store().money).toBe(45);
+    expect(store().lastPayout).toBe(45);
     expect(store().p2Money).toBe(120);
     expect(store().p2LastPayout).toBe(120);
-    expect(store().lastBotPayouts).toEqual({ 'bot-1': 70, 'bot-2': 15 });
+    expect(store().lastBotPayouts).toEqual({ 'bot-1': 70, 'bot-2': 30 });
     expect(store().lastBotBought['bot-1']).toHaveLength(1);
     expect(store().lastBotBought['bot-2']).toEqual([]);
     expect(store().botEconomies['bot-1'].money).toBe(10);
-    expect(store().botEconomies['bot-2'].money).toBe(15);
+    expect(store().botEconomies['bot-2'].money).toBe(30);
 
     // Late finish call must not double-pay or re-shop bots
     store().finishRace(standings);
@@ -264,7 +264,7 @@ describe('poverty economy and garage upgrades', () => {
     expect(store().p2Money).toBe(60);
     expect(store().p2Upgrades.spring).toBe(1);
     expect(store().upgrades.spring).toBe(0);
-    expect(store().money).toBe(35);
+    expect(store().money).toBe(45);
 
     store().resetProgress();
     expect(store().p2Money).toBe(0);
@@ -329,7 +329,7 @@ describe('make-way championship', () => {
     const pick = store().makeWay?.draftOptions[0];
     if (pick) store().pickDraftMod(pick);
 
-    // Round 1: player gets 1st (+4) + checkpoint (+1) + no-fall (+1) = 6 pts
+    // Round 1: player gets 1st (+5) + checkpoint (+1) + no-fall (+1) = 7 pts
     const r1Standings = [
       { id: 'player', totalMs: 12_000 },
       { id: 'bot-1', totalMs: 12_500 },
@@ -341,7 +341,7 @@ describe('make-way championship', () => {
       rescuedCarIds: ['bot-3'],
     });
     expect(store().phase).toBe('finished');
-    expect(store().makeWay?.scores.player).toBe(6);
+    expect(store().makeWay?.scores.player).toBe(7);
     expect(store().makeWay?.winnerId).toBeNull();
     expect(store().makeWay?.roundPayout).toBe(30);
     expect(store().money).toBe(30);
@@ -359,7 +359,7 @@ describe('make-way championship', () => {
       checkpointLeaders: ['player'],
       rescuedCarIds: [],
     });
-    expect(store().makeWay?.scores.player).toBe(12);
+    expect(store().makeWay?.scores.player).toBe(14);
     expect(store().makeWay?.winnerId).toBe('player');
     expect(store().makeWay?.tournamentBonus).toBe(150);
     expect(store().money).toBe(30 + 30 + 150);

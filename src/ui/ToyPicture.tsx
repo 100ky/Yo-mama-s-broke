@@ -13,6 +13,10 @@ const CREAM = '#f8ecd2';
 const STEEL = '#c6ccd6';
 const BRASS = '#e3b341';
 const WHITE = '#ffffff';
+const FUR = '#bcae9f';
+const FUR_DARK = '#9c8d7f';
+const GINGER = '#e58b3a';
+const PINK = '#f2aba1';
 
 type Point = readonly [x: number, y: number];
 
@@ -278,6 +282,97 @@ const ROBOT = (
   </>
 );
 
+const RABBIT = (
+  <>
+    <Disc at={[-1.12, 0.98]} r={0.2} fill={WHITE} />
+    {/* Legs on the far side, stretched out in a hop */}
+    <path d="M.62.72Q1 .56 1.3.26 1.42.12 1.24.1 1 .12.5.46Z" fill={FUR_DARK} />
+    <path
+      d="M-.7.56Q-1.2.4-1.42.1-1.5-.02-1.32 0-1 .06-.5.36Z"
+      fill={FUR_DARK}
+    />
+    {/* Ears in the wind */}
+    <path d="M.86 1.76Q.4 2.36-.06 2.3-.02 1.94.66 1.6Z" fill={FUR_DARK} />
+    <path d="M.98 1.78Q.7 2.44.2 2.52.1 2.12.74 1.64Z" fill={FUR} />
+    <path
+      d="M.82 1.84Q.62 2.24.34 2.36.34 2.12.72 1.78Z"
+      fill={PINK}
+      stroke="none"
+    />
+    <path
+      d="M-1.06.94Q-1 1.42-.42 1.44.2 1.44.66 1.24L.9.7Q.6.36 0 .34-.9.3-1.06.94Z"
+      fill={FUR}
+    />
+    <path
+      d="M.86.72Q.6.4 0 .38-.36.38-.5.46-.1.7.4.7.7.8.86.96Z"
+      fill={WHITE}
+      stroke="none"
+    />
+    <Disc at={[1.02, 1.46]} r={0.44} ry={0.39} fill={FUR} />
+    <Disc at={[1.28, 1.32]} r={0.2} ry={0.15} fill={WHITE} isPlain />
+    <path d="M1.24 1.18V1.06H1.34V1.17" fill={WHITE} strokeWidth={0.04} />
+    <Disc at={[1.44, 1.44]} r={0.075} ry={0.055} fill={PINK} />
+    <Disc at={[1.12, 1.56]} r={0.11} ry={0.12} fill={INK} isPlain />
+    <Disc at={[1.15, 1.6]} r={0.038} fill={WHITE} isPlain />
+    <path
+      d="M1.22 1.34.86 1.4M1.22 1.3.86 1.26M1.24 1.26.92 1.12"
+      strokeWidth={0.028}
+    />
+    {/* Near legs */}
+    <path d="M.36.66Q.9.44 1.12.1 1.2-.06 1 0 .66.1.12.44Z" fill={FUR} />
+    <Disc at={[-0.6, 0.76]} r={0.42} ry={0.38} fill={FUR} />
+    <path
+      d="M-.92.56Q-1.3.34-1.5-.02-1.54-.16-1.34-.1-.94.02-.6.4Z"
+      fill={WHITE}
+    />
+  </>
+);
+
+const GUINEA_PIG_BODY =
+  'M-1.3.7Q-1.32 1.4-.5 1.42 .2 1.46.62 1.36 1.2 1.36 1.42.86 1.5.62 1.3.5 .9.22 0 .2-1.24.16-1.3.7Z';
+
+const GUINEA_PIG = (
+  <>
+    {[-0.96, 0.44].map((x) => (
+      <path
+        key={x}
+        d={`M${x} .4V.12H${x + 0.36}Q${x + 0.4} .02 ${x + 0.24} 0H${x - 0.12}V.4Z`}
+        fill={PINK}
+      />
+    ))}
+    <path d={GUINEA_PIG_BODY} fill={WHITE} stroke="none" />
+    <path
+      d="M-1.3.7Q-1.32 1.4-.5 1.42-.34 1.1-.5.8-.44.4-.62.22-1.24.2-1.3.7Z"
+      fill="#4a4048"
+      stroke="none"
+    />
+    <path
+      d="M.24 1.42Q.98 1.4 1.18 1.16 1 .8 1.02.4.6.26.42.6.1.9.24 1.42Z"
+      fill={GINGER}
+      stroke="none"
+    />
+    <path d={GUINEA_PIG_BODY} />
+    {/* Tuft on the head */}
+    <path
+      d="M.24 1.36Q.2 1.56.36 1.54.42 1.66.56 1.58.72 1.62.74 1.48.86 1.42.76 1.32Z"
+      fill={WHITE}
+    />
+    <path d="M.46 1.28Q.2 1.2.2.94.46.84.66 1.08Z" fill={PINK} />
+    <Disc at={[0.92, 1.02]} r={0.12} ry={0.13} fill={INK} isPlain />
+    <Disc at={[0.95, 1.07]} r={0.04} fill={WHITE} isPlain />
+    <Disc at={[1.42, 0.8]} r={0.08} ry={0.07} fill={PINK} />
+    <path d="M1.36.62Q1.24.52 1.12.6" strokeWidth={0.05} />
+    <path d="M1.12.78.8.84M1.12.7.8.68" strokeWidth={0.028} />
+    {[-0.66, 0.72].map((x) => (
+      <path
+        key={x}
+        d={`M${x - 0.1} .36V.1Q${x - 0.12}-.04 ${x + 0.02}-.04H${x + 0.34}Q${x + 0.38} .1 ${x + 0.2} .12V.34`}
+        fill={PINK}
+      />
+    ))}
+  </>
+);
+
 /**
  * Drawn from the side in the units of the 3D models: x forwards, y upwards from
  * the ground. Only the robot faces the reader.
@@ -287,6 +382,8 @@ const PICTURES: Record<ToyKind, { viewBox: string; drawing: ReactNode }> = {
   duck: { viewBox: '-1.7 -2.35 3.35 2.45', drawing: DUCK },
   engine: { viewBox: '-1.6 -2.7 3.3 2.8', drawing: ENGINE },
   robot: { viewBox: '-1.35 -2.42 2.7 2.5', drawing: ROBOT },
+  'guinea-pig': { viewBox: '-1.6 -1.9 3.3 2.05', drawing: GUINEA_PIG },
+  rabbit: { viewBox: '-1.7 -2.65 3.4 2.9', drawing: RABBIT },
 };
 
 /** The toy as printed in the leaflet. */

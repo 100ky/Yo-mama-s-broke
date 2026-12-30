@@ -187,6 +187,52 @@ const RECIPES = {
       }
     },
   },
+  /** Paws of the rabbit: four hops, each lands on the front ones first. */
+  hop: {
+    seconds: 1.27,
+    isLoop: true,
+    volume: 0.4,
+    draw: (sketch, seconds) => {
+      for (let i = 0; i < 4; i += 1) {
+        const at = (i * seconds) / 4;
+        const gain = sketch.prng.range(0.85, 1);
+        for (const [delay, hz, level] of [
+          [0, 210, 0.35],
+          [0.035, 195, 0.3],
+          [0.1, 125, 0.8],
+        ]) {
+          sketch.ring(at + delay, hz, gain * level, 0.035);
+          sketch.hiss(at + delay, 650, 0.7, gain * level * 0.4, 0.018, 0.003);
+          // Claws on the smooth road
+          sketch.hiss(at + delay, 3600, 1.2, gain * level * 0.12, 0.004);
+        }
+      }
+    },
+  },
+  /** Guinea pig: eight pairs of tiny steps and a contented mutter. */
+  patter: {
+    seconds: 1.04,
+    isLoop: true,
+    volume: 0.3,
+    draw: (sketch, seconds) => {
+      for (let i = 0; i < 16; i += 1) {
+        const at = ((i + sketch.prng.range(-0.08, 0.08)) * seconds) / 16;
+        const gain = sketch.prng.range(0.7, 1);
+        strike(sketch, WOOD, at, i % 2 === 0 ? 1150 : 980, gain * 0.5);
+        sketch.hiss(at, 2800, 1, gain * 0.14, 0.004);
+      }
+      for (let i = 0; i < 4; i += 1) {
+        const hz = i % 2 === 0 ? 430 : 480;
+        sketch.sing(
+          (i * seconds) / 4 + 0.05,
+          0.13,
+          [1, 0.6, 0.4, 0.2],
+          (part) => hz * (1 + 0.25 * Math.sin(Math.PI * part)),
+          (part) => 0.13 * Math.sin(Math.PI * part),
+        );
+      }
+    },
+  },
   /** Little rubber tyres stuttering over the road in a drift. */
   skid: {
     seconds: 0.8,
@@ -452,6 +498,46 @@ const RECIPES = {
       const swell = (part: number) => Math.sin(Math.PI * part) ** 0.5;
       sketch.sing(0, 0.11, reed, (part) => 235 - 40 * part, swell);
       sketch.sing(0.15, 0.2, reed, (part) => 250 - 85 * part, swell);
+    },
+  },
+  /** The rabbit sniffs and stamps its foot. */
+  sniff: {
+    seconds: 0.62,
+    volume: 0.6,
+    draw: (sketch) => {
+      for (const at of [0, 0.075, 0.15]) {
+        sketch.hiss(at, 2600, 0.9, 0.3, 0.02, 0.015);
+      }
+      sketch.sing(
+        0.2,
+        0.09,
+        [1, 0.7, 0.5, 0.3, 0.15],
+        (part) => 390 + 130 * part,
+        (part) => 0.4 * Math.sin(Math.PI * part),
+      );
+      for (const at of [0.33, 0.45]) {
+        sketch.ring(at, 135, 0.9, 0.045);
+        strike(sketch, WOOD, at, 330, 0.35);
+      }
+    },
+  },
+  /** The guinea pig has heard somebody open the fridge. */
+  wheek: {
+    seconds: 0.72,
+    volume: 0.4,
+    draw: (sketch) => {
+      const squeal = (at: number, seconds: number, low: number, high: number) =>
+        sketch.sing(
+          at,
+          seconds,
+          [1, 0.45, 0.22, 0.12],
+          (part) =>
+            (low + (high - low) * part ** 1.6) *
+            (1 + 0.015 * Math.sin(part * seconds * 190)),
+          (part) => 0.5 * Math.min(1, part * 10, (1 - part) * 7),
+        );
+      squeal(0, 0.17, 620, 1500);
+      squeal(0.22, 0.42, 700, 2350);
     },
   },
   whistle: {

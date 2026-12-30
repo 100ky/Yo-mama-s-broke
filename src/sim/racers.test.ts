@@ -21,11 +21,13 @@ describe('lineUpRacers', () => {
     expect(first.filter(({ bot }) => bot)).toHaveLength(TOYS.length - 1);
   });
 
-  it('lines up two human players and two bots with distinct toys', () => {
+  it('lines up two human players and four bots with distinct toys', () => {
     const racers = lineUpRacers('tin-car', 'duck');
     expect(racers.map(({ id }) => id)).toEqual([
       'bot-1',
       'bot-2',
+      'bot-3',
+      'bot-4',
       PLAYER_CAR_ID,
       SECOND_PLAYER_CAR_ID,
     ]);

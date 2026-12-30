@@ -72,6 +72,8 @@ describe('getCues', () => {
     const pick = (toy: ToyKind) => names(() => store().pickToy(toy));
     expect(pick('duck')).toEqual(['quack']);
     expect(pick('robot')).toEqual(['beep']);
+    expect(pick('guinea-pig')).toEqual(['wheek']);
+    expect(pick('rabbit')).toEqual(['sniff']);
     expect(pick('tin-car')).toEqual(['windUp']);
   });
 

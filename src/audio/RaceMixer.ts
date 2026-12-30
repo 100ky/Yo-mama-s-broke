@@ -24,13 +24,19 @@ const DRIVING_SOUNDS: Record<ToyKind, SoundName> = {
   duck: 'clatter',
   engine: 'chuff',
   robot: 'tramp',
+  'guinea-pig': 'patter',
+  rabbit: 'hop',
 };
 /** What the toys say when picked, bumped into, or high up in the air. */
 export const VOICES: Partial<Record<ToyKind, SoundName>> = {
   duck: 'quack',
   engine: 'whistle',
   robot: 'beep',
+  'guinea-pig': 'wheek',
+  rabbit: 'sniff',
 };
+/** Nothing clanks when somebody bumps into them. */
+const FURRY: readonly ToyKind[] = ['guinea-pig', 'rabbit'];
 
 /** How the things on the road sound when a car hits them, and how high [rate]. */
 const THING_SOUNDS: Record<TrackObstacleKind, readonly [SoundName, number]> = {
@@ -364,9 +370,11 @@ export class RaceMixer {
       const volume = strength * this.getLoudness(car, listener);
       const pan = this.getPan(car, listener);
       const thing = other === -1 ? findTouchedThing(car, movables) : undefined;
+      const isSoft = [i, other].some((k) => FURRY.includes(this.toys[k]));
+      const bump = isSoft ? 'thump' : 'clank';
       const [sound, pitch] = thing
         ? THING_SOUNDS[thing.kind]
-        : ([other === -1 ? 'knock' : 'clank', 1] as const);
+        : ([other === -1 ? 'knock' : bump, 1] as const);
       const rate = pitch * (1.2 - 0.3 * strength);
       this.hits.push({ sound, volume, rate, pan });
       this.hitPauses[i] = HIT_PAUSE;

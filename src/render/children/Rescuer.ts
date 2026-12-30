@@ -5,7 +5,7 @@ import { Child, LEG_LENGTH, SHOULDER_X } from './Child';
 import type { ChildLook } from './head';
 
 /** Friends who came to play; everybody looks after one toy. */
-const FRIENDS: readonly ChildLook[] = [
+export const FRIENDS: readonly ChildLook[] = [
   {
     skin: 0xf3c19c,
     hair: 0xd9a94e,
@@ -41,6 +41,24 @@ const FRIENDS: readonly ChildLook[] = [
     bottoms: 0x35506b,
     hairstyle: 'pigtails',
     hasFreckles: false,
+  },
+  {
+    skin: 0xefc394,
+    hair: 0x241a17,
+    eyes: 0x4a2f1e,
+    shirt: [0x35506b, 0x35506b, 0xe0a72f, 0x35506b, 0x35506b],
+    bottoms: 0x7a5a3c,
+    hairstyle: 'mop',
+    hasFreckles: false,
+  },
+  {
+    skin: 0xc48a5e,
+    hair: 0x4a2a1a,
+    eyes: 0x5a3a22,
+    shirt: [0x7a9e8a, 0xeadbb4, 0x7a9e8a, 0x7a9e8a, 0xeadbb4],
+    bottoms: 0x6b3a4a,
+    hairstyle: 'pigtails',
+    hasFreckles: true,
   },
 ];
 
