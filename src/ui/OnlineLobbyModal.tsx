@@ -416,33 +416,44 @@ export function OnlineLobbyModal() {
                         ? 'Spouštím…'
                         : 'Odstartovat závod'}
                 </button>
-              ) : hostConnState === 'open' ? (
-                <button
-                  type="button"
-                  aria-pressed={Boolean(me?.ready)}
-                  onClick={() =>
-                    void onlineController.setLobbyReady(!me?.ready)
-                  }
-                  className={`min-h-11 cursor-pointer rounded-xl px-5 text-sm font-black ${
-                    me?.ready
-                      ? 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
-                      : 'bg-amber-400 text-slate-950 hover:bg-amber-300'
-                  }`}
-                >
-                  {me?.ready ? '✓ Připraven (zrušit)' : 'Potvrdit připravenost'}
-                </button>
               ) : (
-                <p
-                  className={`text-xs font-semibold ${
-                    hostConnState === 'failed'
-                      ? 'text-rose-300'
-                      : 'text-amber-300'
-                  }`}
-                >
-                  {hostConnState === 'failed'
-                    ? 'Spojení P2P selhalo — zkus připojit znovu'
-                    : 'Připojuji se k Hostovi přes WebRTC…'}
-                </p>
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  {hostConnState !== 'open' ? (
+                    <span
+                      className={`text-xs font-semibold ${
+                        hostConnState === 'failed'
+                          ? 'text-rose-300'
+                          : 'text-amber-300'
+                      }`}
+                    >
+                      {hostConnState === 'failed'
+                        ? 'P2P selhalo'
+                        : 'Připojuji P2P…'}
+                    </span>
+                  ) : (
+                    me?.ready && (
+                      <span className="text-xs font-semibold text-emerald-300">
+                        Čeká se na start od Hosta…
+                      </span>
+                    )
+                  )}
+                  <button
+                    type="button"
+                    aria-pressed={Boolean(me?.ready)}
+                    onClick={() =>
+                      void onlineController.setLobbyReady(!me?.ready)
+                    }
+                    className={`min-h-11 cursor-pointer rounded-xl px-5 text-sm font-black ${
+                      me?.ready
+                        ? 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
+                        : 'bg-amber-400 text-slate-950 hover:bg-amber-300'
+                    }`}
+                  >
+                    {me?.ready
+                      ? '✓ Připraven (zrušit)'
+                      : 'Potvrdit připravenost'}
+                  </button>
+                </div>
               )}
             </div>
           </div>

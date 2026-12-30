@@ -211,7 +211,7 @@ class OnlineControllerImpl {
     this.setState({
       room,
       playerId,
-      peerStates: {},
+      peerStates: transport.getPeerStates(),
       postRaceReadyIds: [],
       postRaceRequiredIds: [],
       isBusy: false,
