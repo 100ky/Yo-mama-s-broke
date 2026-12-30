@@ -12,6 +12,7 @@ import {
   type CarSnapshot,
   COUNTDOWN_TICKS,
   type InputCommand,
+  TICK_MS,
   type WorldSnapshot,
 } from '../sim/types';
 import type { CarBuild } from '../sim/upgrades';
@@ -24,10 +25,29 @@ const CAR_RADIUS = 0.7;
 const PLACING_HEIGHT = 13;
 
 const INPUT_SEND_INTERVAL_TICKS = 3;
-const INTERP_DELAY_TICKS = 3;
+const MIN_INTERP_DELAY_TICKS = 2;
+const DEFAULT_INTERP_DELAY_TICKS = 3;
+const MAX_INTERP_DELAY_TICKS = 6;
 const MAX_BUFFER_SIZE = 60;
 const SNAP_DRIFT_TICKS = 20;
 const PING_INTERVAL_MS = 2500;
+
+/** Computes the target snapshot playback buffer from network jitter and RTT. */
+export function computeInterpDelayTicks(
+  jitterTicks: number,
+  rttMs: number | null,
+): number {
+  const safeJitter = Math.max(0, jitterTicks);
+  const rttTicks =
+    rttMs === null ? 0 : Math.max(0, (rttMs - 40) / (TICK_MS * 3));
+  const desired = Math.round(
+    MIN_INTERP_DELAY_TICKS + safeJitter * 1.5 + rttTicks,
+  );
+  return Math.max(
+    MIN_INTERP_DELAY_TICKS,
+    Math.min(MAX_INTERP_DELAY_TICKS, desired),
+  );
+}
 
 function buildInitialSnapshot(
   track: Track,
@@ -102,6 +122,11 @@ export class ClientNetworkSession implements SessionDriver {
   private prevSnapshot: WorldSnapshot;
   private currSnapshot: WorldSnapshot;
   private playbackTick = 0;
+  private interpDelayTicks = DEFAULT_INTERP_DELAY_TICKS;
+  private smoothedJitterTicks = 0;
+  private lastRttMs: number | null = null;
+  private lastArrivalMs: number | null = null;
+  private lastArrivalTick: number | null = null;
   private localTick = 0;
   private lastSentSig = '';
   private lastSentTick = -999;
@@ -152,7 +177,10 @@ export class ClientNetworkSession implements SessionDriver {
       this.transport.onReliable((peerId, message) => {
         if (peerId !== this.hostPeerId) return;
         if (message.type === 'pong') {
-          this.onPing?.(Math.max(0, Math.round(Date.now() - message.ts)));
+          const rttMs = Math.max(0, Math.round(Date.now() - message.ts));
+          this.lastRttMs = rttMs;
+          this.updateInterpDelay();
+          this.onPing?.(rttMs);
         }
       }),
       this.transport.onPeerDisconnect((peerId) => {
@@ -164,19 +192,47 @@ export class ClientNetworkSession implements SessionDriver {
     this.sendPing();
   }
 
+  private updateInterpDelay(): void {
+    const target = computeInterpDelayTicks(
+      this.smoothedJitterTicks,
+      this.lastRttMs,
+    );
+    const delta = target - this.interpDelayTicks;
+    this.interpDelayTicks += Math.max(-0.15, Math.min(0.15, delta));
+  }
+
   private pushSnapshot(snapshot: WorldSnapshot): void {
     const existingIdx = this.buffer.findIndex((s) => s.tick === snapshot.tick);
     if (existingIdx >= 0) {
       this.buffer[existingIdx] = snapshot;
       return;
     }
+    const now = Date.now();
+    if (
+      this.lastArrivalMs !== null &&
+      this.lastArrivalTick !== null &&
+      snapshot.tick > this.lastArrivalTick
+    ) {
+      const expectedMs = (snapshot.tick - this.lastArrivalTick) * TICK_MS;
+      const actualMs = now - this.lastArrivalMs;
+      const jitterTicks = Math.min(
+        6,
+        Math.abs(actualMs - expectedMs) / TICK_MS,
+      );
+      this.smoothedJitterTicks =
+        this.smoothedJitterTicks * 0.8 + jitterTicks * 0.2;
+      this.updateInterpDelay();
+    }
+    this.lastArrivalMs = now;
+    this.lastArrivalTick = snapshot.tick;
+
     this.buffer.push(snapshot);
     this.buffer.sort((a, b) => a.tick - b.tick);
     while (this.buffer.length > MAX_BUFFER_SIZE) {
       this.buffer.shift();
     }
     if (this.buffer.length === 1) {
-      this.playbackTick = Math.max(0, snapshot.tick - INTERP_DELAY_TICKS);
+      this.playbackTick = Math.max(0, snapshot.tick - this.interpDelayTicks);
       this.prevSnapshot = snapshot;
       this.currSnapshot = snapshot;
     }
@@ -191,6 +247,10 @@ export class ClientNetworkSession implements SessionDriver {
   restart(): void {
     this.buffer.length = 0;
     this.playbackTick = 0;
+    this.interpDelayTicks = DEFAULT_INTERP_DELAY_TICKS;
+    this.smoothedJitterTicks = 0;
+    this.lastArrivalMs = null;
+    this.lastArrivalTick = null;
     this.localTick = 0;
     this.lastSentSig = '';
     this.lastSentTick = -999;
@@ -225,7 +285,7 @@ export class ClientNetworkSession implements SessionDriver {
     }
 
     const latest = this.buffer[this.buffer.length - 1];
-    const targetTick = Math.max(0, latest.tick - INTERP_DELAY_TICKS);
+    const targetTick = Math.max(0, latest.tick - this.interpDelayTicks);
     if (Math.abs(targetTick - this.playbackTick) > SNAP_DRIFT_TICKS) {
       this.playbackTick = targetTick;
     } else if (this.playbackTick < targetTick) {

@@ -18,6 +18,7 @@ export interface SaveData {
   bestLapsMs: Readonly<Record<string, number>>;
   muted: boolean;
   isMusicOff?: boolean;
+  autoGas?: boolean;
   /** The last pick in the menu, missing until there is one. */
   toy?: string;
   toy2?: string;
@@ -40,6 +41,7 @@ interface StoredSave {
   bestLapsMs?: Record<string, unknown>;
   muted?: unknown;
   isMusicOff?: unknown;
+  autoGas?: unknown;
   toy?: unknown;
   toy2?: unknown;
   trackId?: unknown;
@@ -63,6 +65,7 @@ function readSave(json: string): SaveData | null {
     bestLapsMs,
     muted,
     isMusicOff,
+    autoGas,
     toy,
     toy2,
     trackId,
@@ -90,6 +93,7 @@ function readSave(json: string): SaveData | null {
     trackId: asText(trackId),
   };
   if (isMusicOff === true) save.isMusicOff = true;
+  if (autoGas === true) save.autoGas = true;
   const savedToy2 = asText(toy2);
   if (savedToy2 !== undefined) save.toy2 = savedToy2;
   const savedNickname = asText(nickname);

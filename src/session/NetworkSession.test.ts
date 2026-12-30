@@ -5,7 +5,10 @@ import { createTrack } from '../sim/track';
 import { LIVING_ROOM_TRACK } from '../sim/tracks';
 import { COUNTDOWN_TICKS, type InputCommand } from '../sim/types';
 import { DEFAULT_UPGRADES, STANDARD_BUILD } from '../sim/upgrades';
-import { ClientNetworkSession } from './ClientNetworkSession';
+import {
+  ClientNetworkSession,
+  computeInterpDelayTicks,
+} from './ClientNetworkSession';
 import { HostNetworkSession } from './HostNetworkSession';
 
 class MockEndpoint implements NetTransport {
@@ -163,5 +166,18 @@ describe('HostNetworkSession & ClientNetworkSession', () => {
       client.dispose();
       host.dispose();
     }
+  });
+});
+
+describe('computeInterpDelayTicks', () => {
+  it('shrinks to minimum on low latency and steady packets', () => {
+    expect(computeInterpDelayTicks(0.1, 20)).toBe(2);
+    expect(computeInterpDelayTicks(0, null)).toBe(2);
+  });
+
+  it('grows with higher RTT or jitter and caps at 6 ticks', () => {
+    expect(computeInterpDelayTicks(0.5, 120)).toBeGreaterThan(2);
+    expect(computeInterpDelayTicks(2, 40)).toBeGreaterThan(3);
+    expect(computeInterpDelayTicks(10, 500)).toBe(6);
   });
 });

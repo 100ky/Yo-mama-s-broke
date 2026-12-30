@@ -76,6 +76,12 @@ class OnlineControllerImpl {
     if (this.state.error !== null) this.setState({ error: null });
   }
 
+  retryConnection(): void {
+    if (!this.transport) return;
+    this.setState({ error: null });
+    this.transport.retryHostConnection();
+  }
+
   async refreshPublicRooms(): Promise<void> {
     try {
       const publicRooms = await fetchPublicRooms();

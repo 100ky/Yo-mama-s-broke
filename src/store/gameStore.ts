@@ -201,6 +201,8 @@ export interface GameStoreState {
   muted: boolean;
   /** The tunes are off while the toys still sound. */
   isMusicOff: boolean;
+  /** Optional mobile auto-accelerate toggle. */
+  autoGas: boolean;
   /** Wallet balance earned by player 1 [Kč]. */
   money: number;
   /** Player 1 garage upgrade levels; everyone starts broke (0/0/0). */
@@ -296,6 +298,7 @@ export interface GameStoreState {
   setTelemetry: (telemetry: GameTelemetry) => void;
   toggleMuted: () => void;
   toggleMusic: () => void;
+  toggleAutoGas: () => void;
 }
 
 /** Where the record of a track is saved. A track with another layout has a new one. */
@@ -397,6 +400,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   liveRacers: [],
   muted: save.muted,
   isMusicOff: save.isMusicOff ?? false,
+  autoGas: save.autoGas ?? false,
   money: save.money ?? 0,
   upgrades: save.upgrades ?? DEFAULT_UPGRADES,
   lastPayout: 0,
@@ -485,6 +489,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       bestLapsMs: imported.bestLapsMs,
       muted: imported.muted,
       isMusicOff: imported.isMusicOff ?? false,
+      autoGas: imported.autoGas ?? false,
       money: imported.money ?? 0,
       upgrades: nextUpgrades,
       lastPayout: 0,
@@ -1344,6 +1349,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   setTelemetry: (telemetry) => set(telemetry),
   toggleMuted: () => set((state) => ({ muted: !state.muted })),
   toggleMusic: () => set((state) => ({ isMusicOff: !state.isMusicOff })),
+  toggleAutoGas: () => set((state) => ({ autoGas: !state.autoGas })),
 }));
 
 function buildSaveData(state: GameStoreState): SaveData {
@@ -1352,6 +1358,7 @@ function buildSaveData(state: GameStoreState): SaveData {
     bestLapsMs: state.bestLapsMs,
     muted: state.muted,
     isMusicOff: state.isMusicOff,
+    autoGas: state.autoGas,
     toy:
       state.online === null ? getPlayerToy(state) : (save.toy ?? savedToy.kind),
     toy2: state.secondToy,
@@ -1372,6 +1379,7 @@ useGameStore.subscribe((state, previous) => {
     bestLapsMs,
     muted,
     isMusicOff,
+    autoGas,
     racers,
     classicTrack,
     nickname,
@@ -1389,6 +1397,7 @@ useGameStore.subscribe((state, previous) => {
     bestLapsMs !== previous.bestLapsMs ||
     muted !== previous.muted ||
     isMusicOff !== previous.isMusicOff ||
+    autoGas !== previous.autoGas ||
     (online === null && racers !== previous.racers) ||
     classicTrack !== previous.classicTrack ||
     nickname !== previous.nickname ||

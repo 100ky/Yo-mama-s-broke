@@ -5,7 +5,7 @@ import {
   type SignalEnvelope,
 } from './roomApi';
 
-export type PeerConnState = 'connecting' | 'open' | 'closed';
+export type PeerConnState = 'connecting' | 'open' | 'failed' | 'closed';
 
 const DEFAULT_ICE_SERVERS: RTCIceServer[] = [
   { urls: 'stun:stun.l.google.com:19302' },
@@ -27,6 +27,8 @@ function getIceServers(): RTCIceServer[] {
 }
 
 const SIGNAL_POLL_MS = 750;
+const DISCONNECT_GRACE_MS = 4000;
+const CONNECT_TIMEOUT_MS = 10_000;
 
 interface PeerEntry {
   peerId: string;
@@ -35,6 +37,8 @@ interface PeerEntry {
   state: RTCDataChannel | null;
   pendingIce: RTCIceCandidateInit[];
   status: PeerConnState;
+  disconnectTimer: number | null;
+  connectTimer: number | null;
 }
 
 /**
@@ -115,6 +119,42 @@ export class WebRtcStarTransport implements NetTransport {
     for (const handler of this.stateChangeHandlers) handler();
   }
 
+  private clearPeerTimers(entry: PeerEntry): void {
+    if (entry.disconnectTimer !== null) {
+      window.clearTimeout(entry.disconnectTimer);
+      entry.disconnectTimer = null;
+    }
+    if (entry.connectTimer !== null) {
+      window.clearTimeout(entry.connectTimer);
+      entry.connectTimer = null;
+    }
+  }
+
+  private markPeerFailed(peerId: string): void {
+    const entry = this.peers.get(peerId);
+    if (entry?.status !== 'connecting') return;
+    entry.status = 'failed';
+    this.clearPeerTimers(entry);
+    entry.reliable?.close();
+    entry.state?.close();
+    entry.pc.close();
+    this.emitStateChange();
+  }
+
+  retryHostConnection(): void {
+    if (this.closed || this.isHost) return;
+    const existing = this.peers.get(this.hostId);
+    if (existing) {
+      this.clearPeerTimers(existing);
+      existing.reliable?.close();
+      existing.state?.close();
+      existing.pc.close();
+      this.peers.delete(this.hostId);
+    }
+    void this.initiateConnection(this.hostId);
+    this.ensurePolling();
+  }
+
   private createPeerEntry(peerId: string): PeerEntry {
     const pc = new RTCPeerConnection({ iceServers: getIceServers() });
     const entry: PeerEntry = {
@@ -124,7 +164,14 @@ export class WebRtcStarTransport implements NetTransport {
       state: null,
       pendingIce: [],
       status: 'connecting',
+      disconnectTimer: null,
+      connectTimer: null,
     };
+    entry.connectTimer = window.setTimeout(() => {
+      if (!this.closed && entry.status === 'connecting') {
+        this.markPeerFailed(peerId);
+      }
+    }, CONNECT_TIMEOUT_MS);
     this.peers.set(peerId, entry);
 
     pc.onicecandidate = (event) => {
@@ -143,7 +190,33 @@ export class WebRtcStarTransport implements NetTransport {
 
     pc.onconnectionstatechange = () => {
       const conn = pc.connectionState;
-      if (conn === 'failed' || conn === 'closed' || conn === 'disconnected') {
+      if (conn === 'connected') {
+        if (entry.disconnectTimer !== null) {
+          window.clearTimeout(entry.disconnectTimer);
+          entry.disconnectTimer = null;
+        }
+        return;
+      }
+      if (conn === 'disconnected') {
+        if (entry.disconnectTimer === null) {
+          entry.disconnectTimer = window.setTimeout(() => {
+            entry.disconnectTimer = null;
+            if (!this.closed && entry.pc.connectionState !== 'connected') {
+              this.markPeerClosed(peerId);
+            }
+          }, DISCONNECT_GRACE_MS);
+        }
+        return;
+      }
+      if (conn === 'failed') {
+        if (entry.status === 'connecting') {
+          this.markPeerFailed(peerId);
+        } else {
+          this.markPeerClosed(peerId);
+        }
+        return;
+      }
+      if (conn === 'closed') {
         this.markPeerClosed(peerId);
       }
     };
@@ -185,6 +258,7 @@ export class WebRtcStarTransport implements NetTransport {
         entry.reliable?.readyState === 'open' &&
         entry.state?.readyState === 'open'
       ) {
+        this.clearPeerTimers(entry);
         if (entry.status !== 'open') {
           entry.status = 'open';
           this.emitStateChange();
@@ -192,7 +266,9 @@ export class WebRtcStarTransport implements NetTransport {
       }
     };
     channel.onopen = checkOpen;
-    channel.onclose = () => this.markPeerClosed(entry.peerId);
+    channel.onclose = () => {
+      if (entry.status === 'open') this.markPeerClosed(entry.peerId);
+    };
     checkOpen();
   }
 
@@ -200,6 +276,7 @@ export class WebRtcStarTransport implements NetTransport {
     const entry = this.peers.get(peerId);
     if (!entry || entry.status === 'closed') return;
     entry.status = 'closed';
+    this.clearPeerTimers(entry);
     entry.reliable?.close();
     entry.state?.close();
     entry.pc.close();
@@ -257,6 +334,7 @@ export class WebRtcStarTransport implements NetTransport {
     if (signal.kind === 'offer') {
       if (!this.isHost) return;
       if (entry) {
+        this.clearPeerTimers(entry);
         entry.pc.close();
         this.peers.delete(signal.fromId);
       }
@@ -363,6 +441,7 @@ export class WebRtcStarTransport implements NetTransport {
     this.closed = true;
     this.stopPolling();
     for (const entry of this.peers.values()) {
+      this.clearPeerTimers(entry);
       entry.reliable?.close();
       entry.state?.close();
       entry.pc.close();

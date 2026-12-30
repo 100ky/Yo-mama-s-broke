@@ -14,6 +14,7 @@ const SAVE: SaveData = {
   bestLapsMs: { snack: 15_000, aquarium: 17_500 },
   muted: true,
   isMusicOff: true,
+  autoGas: true,
   toy: 'duck',
   toy2: 'robot',
   trackId: 'aquarium',

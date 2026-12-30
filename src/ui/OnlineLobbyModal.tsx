@@ -73,6 +73,12 @@ export function OnlineLobbyModal() {
     room.players.some(
       (p) => p.id !== playerId && peerStates[p.id] === 'connecting',
     );
+  const hasFailedPeer =
+    isHost &&
+    room.players.some(
+      (p) => p.id !== playerId && peerStates[p.id] === 'failed',
+    );
+  const hostConnState = !isHost && room ? peerStates[room.hostId] : undefined;
 
   const handleCopyInvite = () => {
     if (!room) return;
@@ -139,6 +145,29 @@ export function OnlineLobbyModal() {
               </p>
             )}
 
+            {hostConnState === 'failed' && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-500/60 bg-rose-950/60 px-3 py-2 text-xs text-rose-100">
+                <span>
+                  Přímé P2P spojení se nezdařilo (pravděpodobně přísný mobilní
+                  nebo firemní NAT). Zkus Wi-Fi nebo se připoj znovu.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onlineController.retryConnection()}
+                  className="min-h-11 shrink-0 cursor-pointer rounded-xl bg-rose-500 px-3 font-bold text-white hover:bg-rose-400"
+                >
+                  Zkusit znovu
+                </button>
+              </div>
+            )}
+
+            {hasFailedPeer && (
+              <p className="rounded-xl border border-amber-500/50 bg-amber-950/50 px-3 py-2 text-xs font-semibold text-amber-200">
+                S jedním z hráčů selhalo přímé P2P spojení (přísný NAT /
+                firewall).
+              </p>
+            )}
+
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
               {room.players.map((player) => {
                 const isMe = player.id === playerId;
@@ -169,7 +198,9 @@ export function OnlineLobbyModal() {
                               ? 'Spojeno P2P'
                               : connState === 'connecting'
                                 ? 'Navazuje se P2P…'
-                                : 'Odpojeno'
+                                : connState === 'failed'
+                                  ? 'Selhalo P2P (NAT)'
+                                  : 'Odpojeno'
                           }
                           className={`h-2.5 w-2.5 shrink-0 rounded-full ${
                             connState === 'open'
@@ -335,10 +366,18 @@ export function OnlineLobbyModal() {
                       : 'Odstartovat závod'}
                 </button>
               ) : (
-                <p className="text-xs font-semibold text-amber-300">
-                  {peerStates[room.hostId] === 'open'
+                <p
+                  className={`text-xs font-semibold ${
+                    hostConnState === 'failed'
+                      ? 'text-rose-300'
+                      : 'text-amber-300'
+                  }`}
+                >
+                  {hostConnState === 'open'
                     ? 'Spojeno! Čeká se na start od Hosta…'
-                    : 'Připojuji se k Hostovi přes WebRTC…'}
+                    : hostConnState === 'failed'
+                      ? 'Spojení P2P selhalo — zkus připojit znovu'
+                      : 'Připojuji se k Hostovi přes WebRTC…'}
                 </p>
               )}
             </div>
@@ -366,6 +405,29 @@ export function OnlineLobbyModal() {
             {error && (
               <p className="rounded-xl border border-rose-500/50 bg-rose-950/60 px-3 py-2 text-xs font-semibold text-rose-200">
                 {error}
+              </p>
+            )}
+
+            {hostConnState === 'failed' && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-500/60 bg-rose-950/60 px-3 py-2 text-xs text-rose-100">
+                <span>
+                  Přímé P2P spojení se nezdařilo (pravděpodobně přísný mobilní
+                  nebo firemní NAT). Zkus Wi-Fi nebo se připoj znovu.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onlineController.retryConnection()}
+                  className="min-h-11 shrink-0 cursor-pointer rounded-xl bg-rose-500 px-3 font-bold text-white hover:bg-rose-400"
+                >
+                  Zkusit znovu
+                </button>
+              </div>
+            )}
+
+            {hasFailedPeer && (
+              <p className="rounded-xl border border-amber-500/50 bg-amber-950/50 px-3 py-2 text-xs font-semibold text-amber-200">
+                S jedním z hráčů selhalo přímé P2P spojení (přísný NAT /
+                firewall).
               </p>
             )}
 

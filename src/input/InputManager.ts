@@ -1,5 +1,10 @@
 import type { InputCommand } from '../sim/types';
 import {
+  type GamepadSlice,
+  getConnectedGamepads,
+  readGamepadSlice,
+} from './gamepad';
+import {
   CONTROL_ACTIONS,
   DEFAULT_KEY_BINDINGS,
   type KeyBindings,
@@ -13,6 +18,7 @@ export class InputManager {
   private readonly touch = new Set<TouchAction>();
   private readonly boundKeys = new Set<string>();
   private bindings: PlayerKeyBindings = DEFAULT_KEY_BINDINGS;
+  private autoGas = false;
   private readonly handleKeyDown: (event: KeyboardEvent) => void;
   private readonly handleKeyUp: (event: KeyboardEvent) => void;
   private readonly handleBlur: () => void;
@@ -72,16 +78,22 @@ export class InputManager {
     }
   }
 
+  setAutoGas(active: boolean): void {
+    this.autoGas = active;
+  }
+
   sampleCommand(
     tick: number,
     bindings: KeyBindings = this.bindings[0],
     includeTouch = true,
+    gamepad?: GamepadSlice | null,
   ): InputCommand {
-    const gas =
-      this.keys.has(bindings.gas) || (includeTouch && this.touch.has('gas'));
     const brake =
       this.keys.has(bindings.brake) ||
       (includeTouch && this.touch.has('brake'));
+    const gas =
+      this.keys.has(bindings.gas) ||
+      (includeTouch && (this.touch.has('gas') || (this.autoGas && !brake)));
     const left =
       this.keys.has(bindings.left) || (includeTouch && this.touch.has('left'));
     const right =
@@ -89,26 +101,50 @@ export class InputManager {
       (includeTouch && this.touch.has('right'));
     const drift =
       this.keys.has(bindings.drift) ||
-      (includeTouch && this.touch.has('drift'));
+      (includeTouch && this.touch.has('drift')) ||
+      Boolean(gamepad?.drift);
     const useItem =
-      this.keys.has(bindings.item) || (includeTouch && this.touch.has('item'));
+      this.keys.has(bindings.item) ||
+      (includeTouch && this.touch.has('item')) ||
+      Boolean(gamepad?.useItem);
+
+    const kbThrottle = (gas ? 1 : 0) - (brake ? 1 : 0);
+    const kbSteer = (right ? 1 : 0) - (left ? 1 : 0);
 
     return {
       tick,
-      throttle: (gas ? 1 : 0) - (brake ? 1 : 0),
-      steer: (right ? 1 : 0) - (left ? 1 : 0),
+      throttle: kbThrottle !== 0 ? kbThrottle : (gamepad?.throttle ?? 0),
+      steer: kbSteer !== 0 ? kbSteer : (gamepad?.steer ?? 0),
       drift,
       useItem,
     };
   }
 
   sampleCommands(tick: number, playerCount: 1 | 2): readonly InputCommand[] {
+    const pads = getConnectedGamepads();
     if (playerCount === 1) {
-      return [this.sampleCommand(tick, this.bindings[0], true)];
+      return [
+        this.sampleCommand(
+          tick,
+          this.bindings[0],
+          true,
+          readGamepadSlice(pads[0]),
+        ),
+      ];
     }
     return [
-      this.sampleCommand(tick, this.bindings[0], true),
-      this.sampleCommand(tick, this.bindings[1], false),
+      this.sampleCommand(
+        tick,
+        this.bindings[0],
+        true,
+        readGamepadSlice(pads[0]),
+      ),
+      this.sampleCommand(
+        tick,
+        this.bindings[1],
+        false,
+        readGamepadSlice(pads[1]),
+      ),
     ];
   }
 
