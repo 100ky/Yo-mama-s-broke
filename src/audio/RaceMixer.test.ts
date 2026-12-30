@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { lineUpRacers } from '../sim/racers';
+import type { TrackObstacleKind } from '../sim/track';
 import type { CarSnapshot, WorldSnapshot } from '../sim/types';
 import { RaceMixer } from './RaceMixer';
 
@@ -121,6 +122,35 @@ describe('RaceMixer', () => {
       expect(names(mixer)).toEqual([]);
     }
     expect(level(mixer, 'scrape').volume).toBeGreaterThan(0.5);
+  });
+
+  it.each([
+    ['slipper', 'thump'],
+    ['milk-bottle', 'glass'],
+    ['pickle-jar', 'glass'],
+    ['tin-can', 'cans'],
+    ['rubber-duck', 'squeak'],
+  ] as const)('hits a %s with a %s', (kind, sound) => {
+    const hit = (z: number, y = 0) => {
+      const mixer = listen(race({ [PLAYER]: { speed: 20 } }));
+      const thing = {
+        index: 0,
+        kind: kind as TrackObstacleKind,
+        position: { x: 0, y, z },
+        yaw: Math.PI / 2,
+        distance: 0,
+        lateral: 0,
+        halfWidth: 2,
+        halfDepth: 1,
+      };
+      const crash = race({ [PLAYER]: { speed: 8, impact: 18 } });
+      mixer.update({ ...crash, movables: [thing] }, true);
+      return names(mixer);
+    };
+    expect(hit(-3.5)).toEqual([sound]);
+    // Another thing far away, or on the road above, stays silent
+    expect(hit(-9)).toEqual(['knock']);
+    expect(hit(-3.5, 9)).toEqual(['knock']);
   });
 
   it('gives a bumped toy a voice, but does not let it go on and on', () => {

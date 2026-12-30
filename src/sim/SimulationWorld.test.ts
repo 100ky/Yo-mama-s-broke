@@ -7,6 +7,7 @@ import {
   createTrack,
   offsetFromCentre,
   type TrackDefinition,
+  type TrackObstacleKind,
   type TrackObstaclePlacement,
 } from './track';
 import {
@@ -117,17 +118,6 @@ describe('slippers on the road', () => {
       to.position.z - from.position.z,
     );
 
-  it('are the only obstacles there that give way', async () => {
-    expect(slippers).toHaveLength(2);
-    await withWorld((world) => {
-      const { movables } = world.getSnapshot();
-      expect(movables.map(({ index }) => track.obstacles[index].kind)).toEqual([
-        'slipper',
-        'slipper',
-      ]);
-    });
-  });
-
   it('stop a car that hits them and move only a little', async () => {
     await withSlipperAhead((world) => {
       const start = skipCountdown(world);
@@ -203,6 +193,101 @@ describe('slippers on the road', () => {
     } finally {
       world.dispose();
     }
+  });
+});
+
+describe('things on the road', () => {
+  /** Hits the thing flat out and tells how far it goes and what speed is left. */
+  async function ram(kind: TrackObstacleKind) {
+    const thing = TRACKS.flatMap(({ obstacles = [] }) => obstacles).find(
+      (obstacle) => obstacle.kind === kind,
+    );
+    if (!thing) throw new Error(`No ${kind} on any track`);
+    let z = 0;
+    await withWorld((world) => {
+      ({ z } = world.getSnapshot().cars[0].position);
+    });
+    const obstacles = [{ ...thing, x: -22, z }];
+    const result = { shift: 0, before: 0, after: 0 };
+    await withWorld(
+      (world) => {
+        let latest = skipCountdown(world);
+        const [from] = latest.movables;
+        while (latest.cars[0].impact < 2 && latest.race.timeMs < 5000) {
+          result.before = latest.cars[0].speed;
+          latest = world.step([FULL_THROTTLE]);
+        }
+        result.after = latest.cars[0].speed;
+        for (let i = 0; i < 240; i += 1) latest = world.step([IDLE]);
+        const [to] = latest.movables;
+        result.shift = Math.hypot(
+          to.position.x - from.position.x,
+          to.position.z - from.position.z,
+        );
+        // It has stopped for good
+        expect(world.step([IDLE]).movables).toEqual(latest.movables);
+      },
+      ['solo'],
+      createTrack({ ...LIVING_ROOM_TRACK, obstacles }),
+    );
+    return result;
+  }
+
+  it.each(['toilet-roll', 'rubber-duck', 'shoe-box'] as const)(
+    'a light %s flies away and lets the car go on',
+    async (kind) => {
+      const { shift, before, after } = await ram(kind);
+      expect(shift).toBeGreaterThan(4);
+      expect(shift).toBeLessThan(15);
+      expect(after).toBeGreaterThan(before * 0.35);
+    },
+  );
+
+  it.each(['flour-sack', 'pickle-jar'] as const)(
+    'a heavy %s stops the car and hardly moves',
+    async (kind) => {
+      const { shift, before, after } = await ram(kind);
+      expect(shift).toBeGreaterThan(0.05);
+      expect(shift).toBeLessThan(0.6);
+      expect(after).toBeLessThan(before * 0.3);
+    },
+  );
+
+  it('goes back to its place from the edge of a jump', async () => {
+    const { samples } = createTrack(AQUARIUM_TRACK);
+    const before = samples[samples.findIndex(({ hasRoad }) => !hasRoad) - 3];
+    const obstacles = TRACKS.flatMap((t) => t.obstacles ?? [])
+      .filter(({ kind }) => kind === 'rubber-duck')
+      .slice(0, 1)
+      .map((duck) => ({ ...duck, x: before.x, z: before.z }));
+    const onTrack = createTrack({ ...AQUARIUM_TRACK, obstacles });
+    const [duck] = onTrack.obstacles;
+    const bot = new BotController(
+      { ...onTrack, obstacles: [] },
+      { pace: 26, lane: duck.lateral },
+      5,
+      0,
+      [],
+    );
+    await withWorld(
+      (world) => {
+        let latest = skipCountdown(world);
+        const [home] = latest.movables;
+        let furthest = 0;
+        for (let i = 0; i < 60 * 40; i += 1) {
+          latest = world.step([bot.drive(latest)]);
+          const [{ distance }] = latest.movables;
+          furthest = Math.max(furthest, distance - home.distance);
+          const { hasRoad } =
+            onTrack.samples[Math.floor(distance / onTrack.spacing)];
+          expect(hasRoad).toBe(true);
+          if (furthest > 0.5 && distance === home.distance) return;
+        }
+        expect.unreachable('the duck has never come back');
+      },
+      ['solo'],
+      onTrack,
+    );
   });
 });
 

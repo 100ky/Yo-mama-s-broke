@@ -24,7 +24,7 @@ import {
   SITTING,
   STANDING,
 } from './Child';
-import { RescueArm } from './RescueArm';
+import { Rescuer } from './Rescuer';
 
 /** Place from which a child watches the race every now and then. */
 export interface Lookout {
@@ -125,7 +125,7 @@ const approach = (rate: number, dt: number) => 1 - Math.exp(-rate * dt);
 
 /**
  * Two children who put the toys on the grid and wind them up. During the race they
- * turn up around the track, and their hands return the toys that fell off.
+ * turn up around the track, and their friends return the toys that fell off.
  */
 export class Children {
   readonly root = new THREE.Group();
@@ -134,7 +134,7 @@ export class Children {
   private readonly lookouts: readonly Lookout[];
   private readonly playerIndices: readonly number[];
   private readonly watchers: readonly Watcher[];
-  private readonly rescueArms: readonly RescueArm[];
+  private readonly rescuers: readonly Rescuer[];
   private readonly prng = createPrng(12);
   /** Lookouts that somebody was, or was not, sent to in this lap. */
   private readonly isDecided: boolean[];
@@ -200,8 +200,8 @@ export class Children {
         presence: 1,
       },
     ];
-    this.rescueArms = rigs.map(() => new RescueArm());
-    for (const { mesh } of [boy, girl, ...this.rescueArms]) {
+    this.rescuers = rigs.map((_, i) => new Rescuer(i));
+    for (const { mesh } of [boy, girl, ...this.rescuers]) {
       this.root.add(mesh);
     }
 
@@ -250,8 +250,8 @@ export class Children {
       watcher.lookout = null;
       watcher.presence = 1;
     });
-    for (const arm of this.rescueArms) {
-      arm.reset();
+    for (const rescuer of this.rescuers) {
+      rescuer.reset();
     }
     for (const rig of this.rigs) {
       rig.windUp = 0;
@@ -270,9 +270,9 @@ export class Children {
       if (this.isAtStart) this.leaveStart();
       this.watchRace(snapshot, dt);
     }
-    for (let i = 0; i < this.rescueArms.length; i += 1) {
+    for (let i = 0; i < this.rescuers.length; i += 1) {
       const isRescue = cars[i].isHeld && race.countdownTicks === 0;
-      this.rescueArms[i].update(this.rigs[i], isRescue, dt);
+      this.rescuers[i].update(this.rigs[i], isRescue, dt);
     }
   }
 
@@ -684,8 +684,8 @@ export class Children {
     for (const { child } of this.watchers) {
       child.dispose();
     }
-    for (const arm of this.rescueArms) {
-      arm.dispose();
+    for (const rescuer of this.rescuers) {
+      rescuer.dispose();
     }
   }
 }

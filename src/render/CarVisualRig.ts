@@ -4,6 +4,7 @@ import type { UpgradeLevels } from '../sim/upgrades';
 import type { DebrisSystem } from './DebrisSystem';
 import { SceneryBatch } from './SceneryBatch';
 import { disposeTexture } from './textures';
+import { buildLights, type Lamp } from './toys/lights';
 import { addWindUpKey } from './toys/shapes';
 import {
   buildUpgradeVisualGeometry,
@@ -54,6 +55,16 @@ export abstract class CarVisualRig {
   private rattleTime = 0;
   private readonly debrisVelocity: Vec3 = { x: 0, y: 0, z: 0 };
   private readonly material: THREE.MeshStandardMaterial;
+  private lights: THREE.Mesh | null = null;
+  private readonly lightMaterial = new THREE.MeshBasicMaterial({
+    vertexColors: true,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    // The haze would add its colour to the light
+    fog: false,
+  });
   private readonly ownedGeometries: THREE.BufferGeometry[] = [];
   private readonly nextUp = new THREE.Vector3();
   private readonly right = new THREE.Vector3();
@@ -136,6 +147,18 @@ export abstract class CarVisualRig {
     return part;
   }
 
+  /** Makes the lamps shine; their places are relative to the parent. */
+  protected addLights(parent: THREE.Object3D, lamps: readonly Lamp[]): void {
+    const roadY = parent === this.bodyTilt ? 0 : -parent.position.y;
+    const geometry = buildLights(lamps, roadY);
+    this.ownedGeometries.push(geometry);
+    const lights = new THREE.Mesh(geometry, this.lightMaterial);
+    lights.name = 'lights';
+    lights.renderOrder = 1;
+    parent.add(lights);
+    this.lights = lights;
+  }
+
   protected createKey(
     parent: THREE.Object3D,
     x: number,
@@ -188,6 +211,8 @@ export abstract class CarVisualRig {
       this.lastDamageMask = curr.damageMask;
     }
 
+    // They only shine on their own wheels, not in somebody's hand
+    if (this.lights) this.lights.visible = !curr.isHeld;
     const driven = prev.progress + (curr.progress - prev.progress) * alpha;
     this.run(driven, curr, dt);
   }
@@ -201,6 +226,7 @@ export abstract class CarVisualRig {
     dt = 1 / 60,
   ): void {
     this.resetDamage();
+    if (this.lights) this.lights.visible = true;
     this.root.position.copy(position);
     this.yaw = yaw;
     this.up.set(0, 1, 0);
@@ -235,6 +261,7 @@ export abstract class CarVisualRig {
       1,
       THREE.MathUtils.smoothstep(distance, GHOST_DISTANCE, SOLID_DISTANCE),
     );
+    this.lightMaterial.opacity = this.material.opacity;
   }
 
   dispose(): void {
@@ -248,5 +275,6 @@ export abstract class CarVisualRig {
     }
     if (this.material.map) disposeTexture(this.material.map);
     this.material.dispose();
+    this.lightMaterial.dispose();
   }
 }

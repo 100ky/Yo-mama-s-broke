@@ -1,8 +1,5 @@
 import type { TrackDefinition } from './track';
 
-/** Heavy enough to stop a car and to move only a little [kg]. */
-const SLIPPER_MASS = 1500;
-
 /**
  * One lap around the floor of the flat: the living room, kitchen, hallway and the
  * bedroom, where the track turns around in the dark under the parents' bed.
@@ -51,7 +48,6 @@ export const LIVING_ROOM_TRACK: TrackDefinition = {
       halfDepth: 2.3,
       height: 2.2,
       kind: 'slipper',
-      mass: SLIPPER_MASS,
     },
     {
       x: 241.6,
@@ -68,7 +64,6 @@ export const LIVING_ROOM_TRACK: TrackDefinition = {
       halfDepth: 2.3,
       height: 2.2,
       kind: 'slipper',
-      mass: SLIPPER_MASS,
     },
     {
       x: 128.1,
@@ -113,14 +108,7 @@ export const SNACK_TRACK: TrackDefinition = {
     { x: 54, z: 32, y: 0 },
   ],
   obstacles: [
-    {
-      x: 141.5,
-      z: -21,
-      halfWidth: 1.25,
-      halfDepth: 1.25,
-      height: 4.8,
-      kind: 'pickle-jar',
-    },
+    // Only a few of them, the pantry is dark and narrow enough
     {
       x: 167,
       z: -44.4,
@@ -131,7 +119,7 @@ export const SNACK_TRACK: TrackDefinition = {
     },
     {
       x: 194.5,
-      z: -18,
+      z: -16,
       halfWidth: 1.3,
       halfDepth: 1.3,
       height: 5.2,
@@ -139,51 +127,19 @@ export const SNACK_TRACK: TrackDefinition = {
     },
     {
       x: 189.6,
-      z: -2,
-      halfWidth: 1.2,
-      halfDepth: 1.2,
-      height: 4.0,
-      kind: 'jam-jar',
-    },
-    {
-      x: 194.6,
-      z: 12,
+      z: 13,
       halfWidth: 1.15,
       halfDepth: 1.15,
       height: 3.4,
       kind: 'tin-can',
     },
     {
-      x: 168,
+      x: 150,
       z: 34.4,
-      halfWidth: 1.3,
-      halfDepth: 1.3,
-      height: 5.4,
-      kind: 'pickle-jar',
-    },
-    {
-      x: 168,
-      z: 28.9,
       halfWidth: 1.1,
       halfDepth: 1.1,
-      height: 4.4,
-      kind: 'pickle-jar',
-    },
-    {
-      x: 150,
-      z: 29.6,
-      halfWidth: 1.35,
-      halfDepth: 1.4,
-      height: 3.0,
-      kind: 'milk-crate',
-    },
-    {
-      x: 134,
-      z: 34.5,
-      halfWidth: 1.2,
-      halfDepth: 1.2,
-      height: 4.6,
-      kind: 'pickle-jar',
+      height: 4.8,
+      kind: 'milk-bottle',
     },
   ],
 };

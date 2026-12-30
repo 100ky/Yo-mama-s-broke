@@ -295,7 +295,8 @@ describe('BotController around obstacles', () => {
         [
           (snapshot) => {
             const { timeMs } = snapshot.race;
-            if (timeMs > 2000 && snapshot.cars[0].speed < 1) {
+            const [{ impact, progress }] = snapshot.cars;
+            if (impact > 8 && Math.abs(block.distance - progress) < 6) {
               crashedAt = Math.min(crashedAt, timeMs);
             }
             return (timeMs < crashedAt ? blind : bot).drive(snapshot);

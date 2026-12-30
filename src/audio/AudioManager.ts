@@ -5,6 +5,10 @@ import { type Cue, getCues } from './cues';
 import { type PlayedSound, RaceMixer } from './RaceMixer';
 import type { DrawnSound } from './soundWorker';
 import { SOUNDS, type SoundName } from './toySounds';
+import { getTune, type TuneName } from './tunes';
+
+/** [ms] */
+const TUNE_FADE = 500;
 
 type AudioSessionLike = {
   type: 'auto' | 'playback' | 'transient' | 'ambient';
@@ -37,15 +41,21 @@ export class AudioManager {
     PlayedSound,
     { volume: number; rate: number; pan: number }
   >();
+  /** The tune that plays, with its Howler id. */
+  private tune: { name: TuneName; howl: Howl; id: number } | null = null;
   private readonly unsubscribe: () => void;
   private readonly handleVisibilityChange: () => void;
   private muted = false;
 
   constructor() {
     this.worker.onmessage = ({ data }: MessageEvent<DrawnSound>) => {
-      this.howls.set(data.name, createHowl(data));
+      const howl = createHowl(data);
+      this.howls.set(data.name, howl);
+      howl.once('load', this.followTune);
     };
     Howler.volume(1); // Creates the audio context
+    // The browser lets it run only after the first tap
+    Howler.ctx?.addEventListener('statechange', this.followTune);
     // Resampling would leave a click where the loops repeat
     this.worker.postMessage(Howler.ctx?.sampleRate ?? 44100);
 
@@ -67,7 +77,9 @@ export class AudioManager {
         }
         this.loopIds.clear();
         this.lastLoopState.clear();
+        this.tune = null;
       }
+      this.followTune();
       for (const cue of getCues(state, previous)) {
         this.play(cue);
       }
@@ -82,6 +94,24 @@ export class AudioManager {
     };
     document.addEventListener('visibilitychange', this.handleVisibilityChange);
   }
+
+  /** Plays the tune that belongs to the current part of the game. */
+  private readonly followTune = (): void => {
+    const name = getTune(useGameStore.getState());
+    if (this.tune?.name === name) return;
+    if (this.tune) {
+      const { howl, id } = this.tune;
+      this.tune = null;
+      howl.once('fade', () => howl.stop(id), id);
+      howl.fade(howl.volume(id) as number, 0, TUNE_FADE, id);
+    }
+    const howl = name && this.howls.get(name);
+    if (!name || !howl || howl.state() !== 'loaded') return;
+    if (Howler.ctx?.state !== 'running') return;
+    const id = howl.play();
+    howl.volume(SOUNDS[name].volume, id);
+    this.tune = { name, howl, id };
+  };
 
   /** Must be called inside a user gesture (click / tap) to satisfy iOS Safari autoplay policy. */
   unlock(): void {
@@ -165,6 +195,7 @@ export class AudioManager {
 
   dispose(): void {
     this.worker.terminate();
+    Howler.ctx?.removeEventListener('statechange', this.followTune);
     this.unsubscribe();
     document.removeEventListener(
       'visibilitychange',

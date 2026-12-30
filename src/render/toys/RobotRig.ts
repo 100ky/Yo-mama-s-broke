@@ -12,6 +12,8 @@ const GREEN = new THREE.Color(0x5e9a55);
 const CREAM = new THREE.Color(0xeadfc0);
 const BLACK = new THREE.Color(0x2b2826);
 
+const EYE_LIGHT = new THREE.Color(0xff8a3c);
+
 const HIP_HEIGHT = 0.66;
 /** Walk cycle [rad per metre driven]. */
 const WALK = 0.9;
@@ -92,6 +94,19 @@ export class RobotRig extends CarVisualRig {
       for (const y of [0.88, 0.93, 0.98]) {
         batch.addBox([-0.22, 0.22], [y, y + 0.03], [-0.35, 0.35], BLACK);
       }
+
+      // Plate of the ON/OFF switch on the back
+      batch.addBox([-0.24, 0.24], [0.24, 0.64], [0.39, 0.51], STEEL);
+      batch.addBox([-0.14, 0.14], [0.33, 0.55], [0.49, 0.54], BLACK);
+      for (const [y, paint] of [
+        [0.55, GREEN],
+        [0.33, RED],
+      ] as const) {
+        batch.addGeometry(
+          longBar(0.04, 0.05, 8).translate(0.16, y, 0.51),
+          paint,
+        );
+      }
     });
     this.torso = this.addPart(
       'chassis',
@@ -100,6 +115,16 @@ export class RobotRig extends CarVisualRig {
       0,
       HIP_HEIGHT,
       0,
+    );
+    this.addLights(
+      this.torso,
+      [-0.18, 0.18].map((x) => ({
+        x,
+        y: 1.12,
+        z: -0.4,
+        radius: 0.12,
+        color: EYE_LIGHT,
+      })),
     );
     const antenna = this.buildGeometry((batch) => {
       batch.addGeometry(
@@ -117,21 +142,6 @@ export class RobotRig extends CarVisualRig {
       0,
       false,
     );
-
-    // Retro ON/OFF toggle switch plate on the back
-    const switchPlate = this.buildGeometry((batch) => {
-      batch.addBox([-0.24, 0.24], [-0.2, 0.2], [-0.04, 0.08], STEEL);
-      batch.addBox([-0.14, 0.14], [-0.11, 0.11], [0.06, 0.11], BLACK);
-      batch.addGeometry(
-        longBar(0.04, 0.05, 8).translate(0.16, 0.11, 0.08),
-        GREEN,
-      );
-      batch.addGeometry(
-        longBar(0.04, 0.05, 8).translate(0.16, -0.11, 0.08),
-        RED,
-      );
-    });
-    this.addPart('switch_plate', switchPlate, this.torso, 0, 0.44, 0.43, false);
 
     const lever = this.buildGeometry((batch) => {
       batch.addGeometry(

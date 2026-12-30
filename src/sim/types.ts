@@ -1,3 +1,5 @@
+import type { TrackObstacleKind } from './track';
+
 export const FIXED_DT = 1 / 60;
 export const TICK_MS = 1000 * FIXED_DT;
 export const MAX_FRAME_DT = 0.1;
@@ -115,14 +117,15 @@ export interface RaceSnapshot {
   timeMs: number;
 }
 
-/** Where an obstacle that gives way to cars is now. */
+/** Where something that stands on the road, and gives way to cars, is now. */
 export interface MovableSnapshot {
   /** Which of track.obstacles it is. */
   index: number;
+  kind: TrackObstacleKind;
   /** Middle of its bottom. */
   position: Vec3;
   yaw: number;
-  /** Place on the track, the same as that of an obstacle that stays put. */
+  /** Place on the track. */
   distance: number;
   lateral: number;
   /** Half of the room that it takes across and along the road when turned [m]. */

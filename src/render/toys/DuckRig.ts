@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { CarVisualRig } from '../CarVisualRig';
+import { LAMP_LIGHT } from './lights';
 import { ball, crossBar } from './shapes';
 import type { UpgradeAnchors } from './upgradeVisuals';
 
@@ -164,6 +165,17 @@ export class DuckRig extends CarVisualRig {
       }
     });
     this.duck = this.addPart('body', duck, this.bodyTilt, 0, 0.49, 0);
+
+    this.addLights(
+      this.duck,
+      [-0.36, 0.36].map((x) => ({
+        x,
+        y: 1.32,
+        z: -0.97,
+        radius: 0.12,
+        color: LAMP_LIGHT,
+      })),
+    );
 
     const keyMesh = this.createKey(this.duck, 0, 0.42, 0.98);
     this.key = keyMesh;

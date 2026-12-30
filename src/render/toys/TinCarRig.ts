@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { CarSnapshot } from '../../sim/types';
 import { CarVisualRig } from '../CarVisualRig';
+import { LAMP_LIGHT, TAIL_LIGHT } from './lights';
 import { ball, crossBar, longBar } from './shapes';
 import type { UpgradeAnchors } from './upgradeVisuals';
 
@@ -178,6 +179,13 @@ export class TinCarRig extends CarVisualRig {
       );
     });
     this.addPart('chassis', body, this.bodyTilt, 0, 0, 0);
+    this.addLights(
+      this.bodyTilt,
+      [-0.42, 0.42].flatMap((x) => [
+        { x, y: 0.66, z: -1.3, radius: 0.125, color: LAMP_LIGHT },
+        { x, y: 0.56, z: 1.33, radius: 0.1, color: TAIL_LIGHT, isRear: true },
+      ]),
+    );
 
     // Cute wooden-peg racing driver with helmet & goggles
     const driver = this.buildGeometry((batch) => {

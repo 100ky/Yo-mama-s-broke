@@ -239,6 +239,9 @@ export class PickupsView {
 
     this.marbles.count = marbleCount;
     this.legos.count = legoCount;
+    // Even nothing would cost a draw call
+    this.marbles.visible = marbleCount > 0;
+    this.legos.visible = legoCount > 0;
     if (marbleCount > 0) {
       this.marbles.instanceMatrix.needsUpdate = true;
       if (this.marbles.instanceColor) {

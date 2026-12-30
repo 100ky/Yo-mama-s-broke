@@ -13,6 +13,7 @@ import { Children, type View } from './children/Children';
 import { DebrisSystem } from './DebrisSystem';
 import { OverheadBadges } from './OverheadBadges';
 import { PickupsView } from './PickupsView';
+import { RoadThings } from './RoadThings';
 import { createRoom } from './rooms/createRoom';
 import type { Room, RoomLighting } from './rooms/Room';
 import { RoomCuller } from './rooms/RoomCuller';
@@ -37,6 +38,7 @@ export class Stage {
   private racerUpgrades: readonly UpgradeLevels[];
   private readonly room: Room;
   private readonly trackBuilder: TrackBuilder;
+  private readonly things: RoadThings;
   private readonly roomCuller: RoomCuller;
   private readonly pickupsView: PickupsView;
   private readonly debris: DebrisSystem;
@@ -64,6 +66,7 @@ export class Stage {
 
     this.room = createRoom(definition, this.track);
     this.trackBuilder = new TrackBuilder(this.track);
+    this.things = new RoadThings(this.track);
     this.roomCuller = new RoomCuller(this.room.partitions, [
       this.room.root,
       this.trackBuilder.root,
@@ -84,6 +87,7 @@ export class Stage {
     this.root.add(
       this.room.root,
       this.trackBuilder.root,
+      this.things.root,
       this.pickupsView.root,
       this.debris.root,
       this.overheadBadges.root,
@@ -159,7 +163,7 @@ export class Stage {
     if (!isPortrait) {
       const snapshot = this.session.getCurrentSnapshot();
       this.pickupsView.sync(snapshot, dt);
-      this.trackBuilder.sync(snapshot, snapshot, 1);
+      this.things.sync(snapshot, snapshot, 1, dt);
     }
     this.children.root.visible = isPortrait;
     if (isPortrait) this.children.present(cars[slot], dt, slot);
@@ -174,7 +178,7 @@ export class Stage {
     const curr = this.session.getCurrentSnapshot();
     this.pickupsView.root.visible = true;
     this.pickupsView.sync(curr, dt);
-    this.trackBuilder.sync(prev, curr, alpha);
+    this.things.sync(prev, curr, alpha, dt);
     for (let i = 0; i < this.rigs.length; i += 1) {
       this.rigs[i].syncFromSnapshot(
         prev.cars[i],
@@ -200,6 +204,7 @@ export class Stage {
   ): void {
     this.room.animate(dt, camera, haze, clearHaze, lighting);
     this.roomCuller.update(camera);
+    this.things.hideFar(camera);
     // Rivals that would hide the player's toy become see-through
     for (const rig of this.rigs) {
       rig.fadeNear(camera);
@@ -217,6 +222,7 @@ export class Stage {
     this.debris.dispose();
     this.pickupsView.dispose();
     this.children.dispose();
+    this.things.dispose();
     this.trackBuilder.dispose();
     this.room.dispose();
     this.session.dispose();

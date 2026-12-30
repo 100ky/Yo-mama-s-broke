@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { CarSnapshot } from '../../sim/types';
 import { CarVisualRig } from '../CarVisualRig';
+import { LAMP_LIGHT, TAIL_LIGHT } from './lights';
 import { ball, crossBar, longBar } from './shapes';
 import type { UpgradeAnchors } from './upgradeVisuals';
 
@@ -109,21 +110,21 @@ export class SteamEngineRig extends CarVisualRig {
       batch.addBox([-0.6, 0.6], [1.25, 1.57], [0.53, 0.93], GLASS);
       batch.addBox([-0.4, 0.4], [1.16, 1.6], [0.31, 1.15], CREAM);
       batch.addBox([-0.35, 0.35], [1.21, 1.55], [0.3, 1.16], GLASS);
+      batch.addGeometry(ball(0.2, 0.22, 0.2).translate(0, 1.52, -0.3), BRASS);
     });
     this.engine = this.addPart('chassis', engine, this.bodyTilt, 0, 0, 0);
-
-    const dome = this.buildGeometry((batch) => {
-      batch.addGeometry(ball(0.2, 0.22, 0.2), BRASS);
-    });
-    this.starter = this.addPart(
-      'dome',
-      dome,
-      this.engine,
-      0,
-      1.52,
-      -0.3,
-      false,
+    this.addLights(
+      this.bodyTilt,
+      [-0.4, 0.4].flatMap((x) => [
+        { x, y: 0.88, z: -1.21, radius: 0.09, color: LAMP_LIGHT },
+        { x, y: 0.88, z: 1.21, radius: 0.08, color: TAIL_LIGHT, isRear: true },
+      ]),
     );
+
+    // The hand pats the dome
+    this.starter = new THREE.Object3D();
+    this.starter.position.set(0, 1.52, -0.3);
+    this.engine.add(this.starter);
 
     const chimney = this.buildGeometry((batch) => {
       batch.addGeometry(

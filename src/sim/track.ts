@@ -37,10 +37,9 @@ export interface TrackMod {
 export type TrackObstacleKind =
   | 'block'
   | 'pickle-jar'
-  | 'jam-jar'
+  | 'milk-bottle'
   | 'flour-sack'
   | 'tin-can'
-  | 'milk-crate'
   | 'shoe-box'
   | 'toy-tower'
   | 'rubber-duck'
@@ -48,15 +47,32 @@ export type TrackObstacleKind =
   | 'slipper'
   | 'alarm-clock';
 
+/**
+ * What the things on the road weigh [kg]; a car has 120. The light ones fly away
+ * and hardly slow it down, the heavy ones stop it and move only a little.
+ */
+const OBSTACLE_MASSES: Record<TrackObstacleKind, number> = {
+  'toilet-roll': 45,
+  'rubber-duck': 60,
+  'shoe-box': 90,
+  'tin-can': 150,
+  'toy-tower': 220,
+  block: 350,
+  'alarm-clock': 450,
+  'milk-bottle': 700,
+  slipper: 1500,
+  'flour-sack': 2000,
+  'pickle-jar': 2600,
+};
+
 export interface TrackObstacle {
   readonly distance: number;
   readonly lateral: number;
   readonly halfWidth: number;
   readonly halfDepth: number;
   readonly height: number;
-  readonly kind?: TrackObstacleKind;
-  /** Cars, which weigh 120, can shove it a little. Without a mass it stays put [kg]. */
-  readonly mass?: number;
+  readonly kind: TrackObstacleKind;
+  readonly mass: number;
 }
 
 /** What to steer around. */
@@ -72,7 +88,6 @@ export interface TrackObstaclePlacement {
   readonly halfDepth: number;
   readonly height: number;
   readonly kind: TrackObstacleKind;
-  readonly mass?: number;
 }
 
 export interface SlickZone {
@@ -658,6 +673,7 @@ function applyModToTrack(
         halfDepth: 0.9,
         height: 1.8,
         kind: 'block',
+        mass: OBSTACLE_MASSES.block,
       });
     }
   } else if (mod.kind === 'milk-slick') {
@@ -743,7 +759,7 @@ export function createTrack(definition: TrackDefinition): Track {
         halfDepth: item.halfDepth,
         height: item.height,
         kind: item.kind,
-        mass: item.mass,
+        mass: OBSTACLE_MASSES[item.kind],
       });
     }
   }
@@ -807,7 +823,7 @@ export function createTrack(definition: TrackDefinition): Track {
   };
 }
 
-/** All obstacles, those that cars have shoved where they are now. */
+/** All obstacles where they are now, as cars have shoved them. */
 export function locateObstacles(
   { obstacles }: Track,
   movables: readonly MovableSnapshot[],

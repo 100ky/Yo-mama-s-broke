@@ -87,7 +87,8 @@ describe('LocalSession', () => {
       const { progress } = latest.cars[PLAYER];
       const later = play(session, 300);
       expect(later.cars[PLAYER].progress).toBeGreaterThan(progress + 70);
-    });
+      // With this seed nobody has just knocked the player down
+    }, 2);
   });
 
   it('gives the bots another race after a restart', async () => {

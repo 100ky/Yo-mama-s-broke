@@ -1,8 +1,10 @@
 import type { RacerDefinition, ToyKind } from '../sim/racers';
+import type { TrackObstacleKind } from '../sim/track';
 import {
   type CarSnapshot,
   countBrokenParts,
   type ItemKind,
+  type MovableSnapshot,
   type WorldSnapshot,
 } from '../sim/types';
 import type { SoundName } from './toySounds';
@@ -30,6 +32,21 @@ export const VOICES: Partial<Record<ToyKind, SoundName>> = {
   robot: 'beep',
 };
 
+/** How the things on the road sound when a car hits them, and how high [rate]. */
+const THING_SOUNDS: Record<TrackObstacleKind, readonly [SoundName, number]> = {
+  slipper: ['thump', 0.9],
+  'toilet-roll': ['thump', 1.7],
+  'flour-sack': ['sack', 1],
+  'pickle-jar': ['glass', 0.72],
+  'milk-bottle': ['glass', 1.05],
+  'tin-can': ['cans', 1],
+  'shoe-box': ['carton', 1],
+  block: ['blocks', 0.8],
+  'toy-tower': ['blocks', 1.1],
+  'rubber-duck': ['squeak', 1],
+  'alarm-clock': ['alarm', 1],
+};
+
 /** Driving sounds are drawn for this speed [m/s]. */
 const DRAWN_SPEED = 22;
 /** The player's spring whirrs a little even when the car is stuck. */
@@ -49,6 +66,9 @@ const MIN_RUDE_HIT = 4;
 const HARD_HIT = 14;
 /** Two cars at this distance can touch [m]. */
 const TOUCHING_DISTANCE = 3;
+/** The middle of a car this far from the side of a thing can touch it [m]. */
+const CAR_REACH = 1.9;
+const SAME_FLOOR = 3;
 /** A bounce is one hit, not one per tick [ticks]. */
 const HIT_PAUSE = 10;
 const VOICE_PAUSE = 150;
@@ -64,6 +84,23 @@ const FLIGHT_CALL_VOLUME = 0.6;
 
 function distanceBetween(a: CarSnapshot, b: CarSnapshot): number {
   return Math.hypot(a.position.x - b.position.x, a.position.z - b.position.z);
+}
+
+function findTouchedThing(
+  { position }: CarSnapshot,
+  movables: readonly MovableSnapshot[],
+): MovableSnapshot | undefined {
+  return movables.find(({ position: place, yaw, halfWidth, halfDepth }) => {
+    const x = position.x - place.x;
+    const z = position.z - place.z;
+    const aside = Math.abs(x * Math.cos(yaw) - z * Math.sin(yaw));
+    const along = Math.abs(x * Math.sin(yaw) + z * Math.cos(yaw));
+    return (
+      Math.abs(position.y - place.y) < SAME_FLOOR &&
+      aside < halfWidth + CAR_REACH &&
+      along < halfDepth + CAR_REACH
+    );
+  });
 }
 
 /** Decides what the player hears from the race; AudioManager only plays it. */
@@ -134,7 +171,7 @@ export class RaceMixer {
   }
 
   /** Goes on after the finish, but only to let the race fade out. */
-  update({ race, cars }: WorldSnapshot, isRacing: boolean): void {
+  update({ race, cars, movables }: WorldSnapshot, isRacing: boolean): void {
     this.presence += ((isRacing ? 1 : 0) - this.presence) * FADE;
 
     for (let i = 0; i < cars.length; i += 1) {
@@ -171,7 +208,7 @@ export class RaceMixer {
     this.hits.length = 0;
     if (isRacing) {
       this.collectFlights(cars, race.countdownTicks > 0);
-      this.collectHits(cars);
+      this.collectHits(cars, movables);
       this.collectEvents(cars);
     }
   }
@@ -303,7 +340,10 @@ export class RaceMixer {
     this.voicePauses[index] = VOICE_PAUSE;
   }
 
-  private collectHits(cars: readonly CarSnapshot[]): void {
+  private collectHits(
+    cars: readonly CarSnapshot[],
+    movables: readonly MovableSnapshot[],
+  ): void {
     for (let i = 0; i < cars.length; i += 1) {
       this.hitPauses[i] -= 1;
       this.voicePauses[i] -= 1;
@@ -323,12 +363,12 @@ export class RaceMixer {
       const strength = Math.min(1, car.impact / HARD_HIT) ** 0.6;
       const volume = strength * this.getLoudness(car, listener);
       const pan = this.getPan(car, listener);
-      this.hits.push({
-        sound: other === -1 ? 'knock' : 'clank',
-        volume,
-        rate: 1.2 - 0.3 * strength,
-        pan,
-      });
+      const thing = other === -1 ? findTouchedThing(car, movables) : undefined;
+      const [sound, pitch] = thing
+        ? THING_SOUNDS[thing.kind]
+        : ([other === -1 ? 'knock' : 'clank', 1] as const);
+      const rate = pitch * (1.2 - 0.3 * strength);
+      this.hits.push({ sound, volume, rate, pan });
       this.hitPauses[i] = HIT_PAUSE;
       if (other === -1) continue;
 

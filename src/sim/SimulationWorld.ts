@@ -81,7 +81,7 @@ const IS_CAR = 2;
 const IS_BUMPER = 4;
 const IS_OBSTACLE = 8;
 const TRACK_GROUPS = (IS_TRACK << 16) | IS_CAR;
-/** Obstacles that cars shove also bump into the other ones, but not into the road. */
+/** Obstacles also bump into each other, but not into the road. */
 const OBSTACLE_GROUPS = ((IS_TRACK | IS_OBSTACLE) << 16) | IS_CAR | IS_OBSTACLE;
 const CAR_GROUPS = (IS_CAR << 16) | IS_TRACK;
 const BUMPER_GROUPS = (IS_BUMPER << 16) | IS_BUMPER;
@@ -133,10 +133,12 @@ const FLIGHT_LEAN_FOLLOW = 0.07;
 const MAX_FLIGHT_PITCH = 0.7;
 
 /**
- * How fast a shoved obstacle slows down [m/s², rad/s²]. A hit moves it a bit, a car
- * that only leans on it does not.
+ * How fast a shoved obstacle slows down [m/s², rad/s²]. The light ones have more
+ * drag for their weight, otherwise they would never stop. A car that only leans on
+ * a heavy one does not move it.
  */
 const SCRAPE_DECELERATION = 7;
+const DRAG = 1800;
 const SCRAPE_SPIN_DECELERATION = 5;
 
 /** Way of a hand that holds a car. */
@@ -173,11 +175,15 @@ interface HazardEntity {
   safeTicks: number;
 }
 
-/** Obstacle with a mass. */
+/** Something on the road that cars can shove. */
 interface MovableEntity {
   body: RAPIER.RigidBody;
   halfWidth: number;
   halfDepth: number;
+  /** [m/s²] */
+  deceleration: number;
+  /** Where it stands before anybody hits it. */
+  home: MovableSnapshot;
   /** Replaced with every move, so that older snapshots keep the old one. */
   place: MovableSnapshot;
 }
@@ -346,18 +352,6 @@ export class SimulationWorld {
       const position = offsetFromCentre(sample, obs.lateral);
       const yaw = getYaw(sample);
       const turn = { x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) };
-      const desc = RAPIER.ColliderDesc.cuboid(halfWidth, height / 2, halfDepth)
-        .setCollisionGroups(OBSTACLE_GROUPS)
-        .setFriction(0.05)
-        .setRestitution(0.3);
-      if (mass === undefined) {
-        desc
-          .setTranslation(position.x, position.y + height / 2, position.z)
-          .setRotation(turn);
-        this.world.createCollider(desc, body);
-        return;
-      }
-
       // It only slides over the road and turns on it
       const movable = this.world.createRigidBody(
         RAPIER.RigidBodyDesc.dynamic()
@@ -366,11 +360,24 @@ export class SimulationWorld {
           .enabledTranslations(true, false, true)
           .enabledRotations(false, true, false),
       );
-      desc.setTranslation(0, height / 2, 0).setMass(mass);
+      const desc = RAPIER.ColliderDesc.cuboid(halfWidth, height / 2, halfDepth)
+        .setTranslation(0, height / 2, 0)
+        .setMass(mass)
+        .setCollisionGroups(OBSTACLE_GROUPS)
+        .setFriction(0.05)
+        .setRestitution(0.3);
       this.world.createCollider(desc, movable);
       const place = { ...obs, index, position, yaw };
-      const entity = { body: movable, halfWidth, halfDepth, place };
+      const entity: MovableEntity = {
+        body: movable,
+        halfWidth,
+        halfDepth,
+        deceleration: Math.max(SCRAPE_DECELERATION, DRAG / mass),
+        home: place,
+        place,
+      };
       this.placeMovable(entity);
+      entity.home = entity.place;
       this.movables.push(entity);
     });
   }
@@ -387,6 +394,20 @@ export class SimulationWorld {
       z,
     );
     const sample = this.track.samples[segment];
+    if (!sample.hasRoad) {
+      // It fell off the edge of a jump, so the children put it back
+      const { home } = movable;
+      const half = home.yaw / 2;
+      body.setTranslation(home.position, false);
+      body.setRotation(
+        { x: 0, y: Math.sin(half), z: 0, w: Math.cos(half) },
+        false,
+      );
+      body.setLinvel({ x: 0, y: 0, z: 0 }, false);
+      body.setAngvel({ x: 0, y: 0, z: 0 }, false);
+      movable.place = home;
+      return;
+    }
     const askew = yaw - getYaw(sample);
     const [cos, sin] = [Math.abs(Math.cos(askew)), Math.abs(Math.sin(askew))];
     const halfWidth = movable.halfWidth * cos + movable.halfDepth * sin;
@@ -402,6 +423,7 @@ export class SimulationWorld {
     body.setTranslation(position, false);
     movable.place = {
       index: place.index,
+      kind: place.kind,
       position,
       yaw,
       distance,
@@ -415,15 +437,20 @@ export class SimulationWorld {
   private slowMovables(): void {
     for (const movable of this.movables) {
       const { body } = movable;
+      if (
+        body.linvel().x === 0 &&
+        body.linvel().z === 0 &&
+        body.angvel().y === 0
+      )
+        continue;
+      this.placeMovable(movable);
       const velocity = body.linvel();
       const spin = body.angvel().y;
       const speed = Math.hypot(velocity.x, velocity.z);
-      if (speed === 0 && spin === 0) continue;
-      this.placeMovable(movable);
       const keep =
         speed === 0
           ? 0
-          : Math.max(0, 1 - (SCRAPE_DECELERATION * FIXED_DT) / speed);
+          : Math.max(0, 1 - (movable.deceleration * FIXED_DT) / speed);
       body.setLinvel(
         { x: velocity.x * keep, y: 0, z: velocity.z * keep },
         false,

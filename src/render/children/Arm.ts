@@ -11,8 +11,6 @@ const MAX_REACH = (UPPER_LENGTH + FOREARM_LENGTH) * 0.995;
 export interface ArmLook {
   skin: THREE.Color;
   sleeve: THREE.Color;
-  /** Length of the sleeve above the shoulder, for arms without a body. */
-  sleeveAbove?: number;
 }
 
 /** How bent the fingers are [rad]. */
@@ -42,15 +40,24 @@ function limb(
   bottom: number,
   length: number,
 ): THREE.BufferGeometry {
-  const segments = top < 0.5 ? 5 : 8;
-  return new THREE.CylinderGeometry(
-    top,
-    bottom,
-    length,
-    segments,
-    1,
-    true,
-  ).translate(0, -length / 2, 0);
+  return new THREE.CylinderGeometry(top, bottom, length, 8, 1, true).translate(
+    0,
+    -length / 2,
+    0,
+  );
+}
+
+/** Round at both ends, so that no gap opens where it bends. */
+function finger(
+  radius: number,
+  length: number,
+  roundness: number,
+): THREE.BufferGeometry {
+  return new THREE.CapsuleGeometry(radius, length, roundness, 6).translate(
+    0,
+    -length / 2,
+    0,
+  );
 }
 
 /**
@@ -82,55 +89,57 @@ export class Arm {
 
   /** `side` is -1 for the left arm and 1 for the right one. */
   constructor(puppet: PuppetBuilder, side: number, look: ArmLook) {
-    const { skin, sleeve, sleeveAbove = 0 } = look;
+    const { skin, sleeve } = look;
     this.side = side;
 
     this.upper = puppet.addBone(null, 0, 0, 0, (batch) => {
       batch.addGeometry(limb(1.35, 1.6, 4.6), sleeve);
       batch.addGeometry(limb(1, 0.95, UPPER_LENGTH), skin);
-      if (sleeveAbove > 0) {
-        batch.addGeometry(
-          limb(2, 1.35, sleeveAbove).translate(0, sleeveAbove, 0),
-          sleeve,
-        );
-      } else {
-        batch.addGeometry(ball(1.4, 1.4, 1.4, 8), sleeve);
-      }
+      batch.addGeometry(ball(1.4, 1.4, 1.4, 8), sleeve);
     });
     this.forearm = puppet.addBone(null, 0, -UPPER_LENGTH, 0, (batch) => {
-      batch.addGeometry(ball(1, 1, 1, 7), skin);
-      batch.addGeometry(limb(0.98, 0.72, FOREARM_LENGTH), skin);
+      batch.addGeometry(ball(1, 1, 1, 8), skin);
+      batch.addGeometry(limb(0.98, 0.78, FOREARM_LENGTH), skin);
     });
     const wristY = -UPPER_LENGTH - FOREARM_LENGTH;
     this.hand = puppet.addBone(null, 0, wristY, 0, (batch) => {
-      batch.addGeometry(ball(0.76, 0.76, 0.72, 7), skin);
-      batch.addGeometry(ball(1.2, 1.4, 0.55, 8).translate(0, -1.3, 0), skin);
+      batch.addGeometry(ball(0.8, 0.8, 0.74, 8), skin);
+      batch.addGeometry(ball(1.22, 1.45, 0.62, 10).translate(0, -1.2, 0), skin);
+      // The ball of the thumb
+      batch.addGeometry(
+        ball(0.6, 0.9, 0.52, 6)
+          .rotateZ(side * 0.35)
+          .translate(side * 0.72, -0.95, -0.12),
+        skin,
+      );
     });
 
-    const forFingers = (paint: (x: number, scale: number) => void) => {
-      // From the little finger to the one next to the thumb
-      [0.8, 0.97, 1.05, 0.95].forEach((scale, i) => {
-        paint((i - 1.5) * 0.58 * side, scale);
-      });
-    };
-    const finger = (radius: number, length: number) =>
-      new THREE.CapsuleGeometry(radius, length, 1, 5).translate(
-        0,
-        -length / 2,
-        0,
-      );
+    // From the little finger to the one next to the thumb
+    const fingers = [0.8, 0.97, 1.05, 0.95].map((scale, i) => ({
+      x: (i - 1.5) * 0.61 * side,
+      spread: (i - 1.5) * 0.07 * side,
+      scale,
+    }));
     this.knuckles = puppet.addBone(this.hand, 0, -PALM_LENGTH, 0, (batch) => {
-      forFingers((x) => {
-        batch.addGeometry(limb(0.33, 0.29, 1.15).translate(x, 0.05, 0), skin);
-      });
+      for (const { x, spread } of fingers) {
+        batch.addGeometry(
+          finger(0.36, 1.05, 1).rotateZ(spread).translate(x, 0.05, 0),
+          skin,
+        );
+      }
     });
     this.fingertips = puppet.addBone(this.knuckles, 0, -1.05, 0, (batch) => {
-      forFingers((x, scale) => {
-        batch.addGeometry(finger(0.29, 0.85 * scale).translate(x, 0, 0), skin);
-      });
+      for (const { x, spread, scale } of fingers) {
+        batch.addGeometry(
+          finger(0.34, 0.95 * scale, 2)
+            .rotateZ(spread)
+            .translate(x + 1.05 * Math.sin(spread), 0.05, 0),
+          skin,
+        );
+      }
     });
     this.thumb = puppet.addBone(this.hand, side * 0.95, -0.9, 0, (batch) => {
-      batch.addGeometry(finger(0.36, 1.7).rotateZ(side * 0.55), skin);
+      batch.addGeometry(finger(0.4, 1.35, 2).rotateZ(side * 0.6), skin);
     });
   }
 

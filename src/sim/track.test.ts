@@ -232,7 +232,7 @@ describe('extended tracks and their obstacles', () => {
     {
       place: 'the pantry',
       definition: SNACK_TRACK,
-      expected: ['pickle-jar', 'jam-jar', 'flour-sack'],
+      expected: ['pickle-jar', 'milk-bottle', 'flour-sack'],
     },
     {
       place: 'the bathroom',
