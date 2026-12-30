@@ -54,6 +54,8 @@ export function MiniMap({ size = 'normal' }: MiniMapProps) {
       path,
       startX: start.x,
       startZ: start.z,
+      startAngleDeg: (Math.atan2(start.dirZ, start.dirX) * 180) / Math.PI,
+      checkCell: Math.max(2.2, span * 0.017),
       strokeWidth: Math.max(4, span * 0.032),
       botRadius: Math.max(3, span * 0.022),
       playerRadius: Math.max(4.6, span * 0.034),
@@ -109,12 +111,37 @@ export function MiniMap({ size = 'normal' }: MiniMapProps) {
           strokeLinejoin="round"
           strokeLinecap="round"
         />
-        <circle
-          cx={mapData.startX}
-          cy={mapData.startZ}
-          r={mapData.botRadius * 0.95}
-          fill="#ffffff"
-        />
+        <g
+          transform={`translate(${mapData.startX} ${mapData.startZ}) rotate(${mapData.startAngleDeg})`}
+        >
+          <rect
+            x={-mapData.checkCell * 1.22}
+            y={-mapData.checkCell * 2.22}
+            width={mapData.checkCell * 2.44}
+            height={mapData.checkCell * 4.44}
+            rx={mapData.checkCell * 0.2}
+            fill="#0f172a"
+          />
+          {[0, 1].flatMap((col) =>
+            [0, 1, 2, 3].map((row) => (
+              <rect
+                key={`${col}-${row}`}
+                x={(col - 1) * mapData.checkCell}
+                y={(row - 2) * mapData.checkCell}
+                width={mapData.checkCell}
+                height={mapData.checkCell}
+                fill={(col + row) % 2 === 0 ? '#ffffff' : '#0f172a'}
+              />
+            )),
+          )}
+          <polygon
+            points={`${mapData.checkCell * 1.35},${-mapData.checkCell * 0.95} ${mapData.checkCell * 2.85},0 ${mapData.checkCell * 1.35},${mapData.checkCell * 0.95}`}
+            fill="#fbbf24"
+            stroke="#0f172a"
+            strokeWidth={mapData.checkCell * 0.28}
+            strokeLinejoin="round"
+          />
+        </g>
         {bots.map((bot) => (
           <circle
             key={bot.id}

@@ -1420,3 +1420,42 @@ describe('drift mini-turbo', () => {
     );
   });
 });
+
+describe('post-jump pickup clearance', () => {
+  it.each(TRACKS)(
+    'places every item box at least 45 m past any jump landing on $name',
+    async (definition) => {
+      const built = createTrack(definition);
+      const { samples, spacing } = built;
+      const backSteps = Math.ceil(45 / spacing);
+      await withWorld(
+        (world) => {
+          const boxes = world
+            .getSnapshot()
+            .pickups.filter((p) => p.kind === 'item-box');
+          expect(boxes.length).toBeGreaterThan(0);
+          for (const box of boxes) {
+            let bestIdx = 0;
+            let bestDistSq = Number.POSITIVE_INFINITY;
+            for (let i = 0; i < samples.length; i += 1) {
+              const dx = samples[i].x - box.position.x;
+              const dz = samples[i].z - box.position.z;
+              const dy = samples[i].y - (box.position.y - 0.9);
+              const d2 = dx * dx + dz * dz + dy * dy;
+              if (d2 < bestDistSq) {
+                bestDistSq = d2;
+                bestIdx = i;
+              }
+            }
+            for (let offset = 0; offset <= backSteps; offset += 1) {
+              const idx = (bestIdx - offset + samples.length) % samples.length;
+              expect(samples[idx].hasRoad).toBe(true);
+            }
+          }
+        },
+        ['solo'],
+        built,
+      );
+    },
+  );
+});

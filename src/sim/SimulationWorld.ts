@@ -492,13 +492,18 @@ export class SimulationWorld {
     return samples[Math.floor(wrapped / spacing) % samples.length];
   }
 
-  private isSafeRoadDistance(distance: number, jumpMargin = 16): boolean {
+  private isSafeRoadDistance(
+    distance: number,
+    beforeJumpMargin = 16,
+    afterJumpMargin = beforeJumpMargin,
+  ): boolean {
     const { samples, spacing, length } = this.track;
     const wrapped = ((distance % length) + length) % length;
     if (wrapped < 28 || wrapped > length - 25) return false;
     const centerIndex = Math.floor(wrapped / spacing) % samples.length;
-    const radius = Math.ceil(jumpMargin / spacing);
-    for (let offset = -radius; offset <= radius; offset += 1) {
+    const backSteps = Math.ceil(afterJumpMargin / spacing);
+    const forwardSteps = Math.ceil(beforeJumpMargin / spacing);
+    for (let offset = -backSteps; offset <= forwardSteps; offset += 1) {
       const idx = (centerIndex + offset + samples.length) % samples.length;
       if (!samples[idx].hasRoad) return false;
     }
@@ -533,8 +538,8 @@ export class SimulationWorld {
     const stationDistances: number[] = [];
     for (let s = 0; s < boxStations; s += 1) {
       let dist = ((s + 0.5) / boxStations) * length;
-      for (let nudge = 0; nudge < 40; nudge += 1) {
-        if (this.isSafeRoadDistance(dist, 16)) break;
+      for (let nudge = 0; nudge < 80; nudge += 1) {
+        if (this.isSafeRoadDistance(dist, 16, 48)) break;
         dist = (dist + 6) % length;
       }
       stationDistances.push(dist);
@@ -568,7 +573,7 @@ export class SimulationWorld {
     while (chosenDistances.length < sparePartCount && attempts < 260) {
       attempts += 1;
       const dist = this.prng.range(30, length - 28);
-      if (!this.isSafeRoadDistance(dist, 10)) continue;
+      if (!this.isSafeRoadDistance(dist, 10, 40)) continue;
       const tooClose = chosenDistances.some((other) => {
         const diff = Math.abs(dist - other) % length;
         return Math.min(diff, length - diff) < 20;
