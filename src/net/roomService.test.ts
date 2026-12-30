@@ -62,16 +62,33 @@ describe('roomService', () => {
       toy: 'duck',
     });
 
+    // Guest joins unready and can toggle their own ready status
+    expect(guest.room.players.find((p) => p.id === guest.playerId)?.ready).toBe(
+      false,
+    );
+
+    // Guest joins unready and can toggle their own ready status
+    expect(guest.room.players.find((p) => p.id === guest.playerId)?.ready).toBe(
+      false,
+    );
+
     // Guest cannot change trackId or allowUpgrades
     const afterGuest = await updateRoom(kv, {
       code: host.room.code,
       playerId: guest.playerId,
       token: guest.token,
+      ready: true,
       trackId: 'attic',
       allowUpgrades: true,
     });
     expect(afterGuest.trackId).toBe('snack');
     expect(afterGuest.allowUpgrades).toBe(false);
+    expect(afterGuest.players.find((p) => p.id === guest.playerId)?.ready).toBe(
+      true,
+    );
+    expect(afterGuest.players.find((p) => p.id === guest.playerId)?.ready).toBe(
+      true,
+    );
 
     // Host can change trackId and allowUpgrades
     const afterHost = await updateRoom(kv, {
@@ -83,6 +100,20 @@ describe('roomService', () => {
     });
     expect(afterHost.trackId).toBe('attic');
     expect(afterHost.allowUpgrades).toBe(true);
+
+    // Guest (2nd player) can update their own upgrades without affecting the host
+    const afterGuestUpgrade = await updateRoom(kv, {
+      code: host.room.code,
+      playerId: guest.playerId,
+      token: guest.token,
+      upgrades: { sturdy: 2, spring: 1, wheels: 3 },
+    });
+    expect(
+      afterGuestUpgrade.players.find((p) => p.id === guest.playerId)?.upgrades,
+    ).toEqual({ sturdy: 2, spring: 1, wheels: 3 });
+    expect(
+      afterGuestUpgrade.players.find((p) => p.id === host.playerId)?.upgrades,
+    ).toEqual({ sturdy: 0, spring: 0, wheels: 0 });
 
     const closed = await leaveRoom(kv, {
       code: host.room.code,

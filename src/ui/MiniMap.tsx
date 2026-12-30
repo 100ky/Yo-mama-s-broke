@@ -5,8 +5,21 @@ import { getLocalPlayerId, useGameStore } from '../store/gameStore';
 
 const PADDING = 12;
 
+interface MiniMapProps {
+  size?: 'normal' | 'expanded' | 'large';
+}
+
+const CONTAINER_CLASSES: Record<'normal' | 'expanded' | 'large', string> = {
+  normal:
+    'h-24 w-32 rounded-xl border border-white/15 bg-slate-900/80 p-1.5 low:hidden',
+  expanded:
+    'h-36 w-48 rounded-2xl border border-amber-300/45 bg-slate-900/90 p-2 shadow-lg low:hidden',
+  large:
+    'h-44 w-60 sm:h-52 sm:w-72 rounded-2xl border border-white/20 bg-slate-900/90 p-2.5 shadow-xl',
+};
+
 /** Top-down SVG track minimap with live coloured dots for all racers. */
-export function MiniMap() {
+export function MiniMap({ size = 'normal' }: MiniMapProps) {
   const trackDef = useGameStore((s) => s.track);
   const liveRacers = useGameStore((s) => s.liveRacers);
   const racers = useGameStore((s) => s.racers);
@@ -56,14 +69,29 @@ export function MiniMap() {
   const players = liveRacers
     .filter((r) => humanIds.has(r.id))
     .sort((a) => (a.id === localId ? 1 : -1));
+  const stillRacing = liveRacers.filter((r) => !r.isFinished).length;
 
   return (
-    <div className="h-24 w-32 rounded-xl border border-white/15 bg-slate-900/80 p-1.5 low:hidden">
+    <div
+      className={`flex flex-col transition-all duration-300 ${CONTAINER_CLASSES[size]}`}
+    >
+      {size === 'large' && (
+        <div className="mb-1 flex items-center justify-between gap-2 text-[11px] font-bold">
+          <span className="tracking-wide text-slate-300 uppercase">
+            Živá mapa
+          </span>
+          <span
+            className={stillRacing > 0 ? 'text-amber-300' : 'text-emerald-300'}
+          >
+            {stillRacing > 0 ? `Ještě jedou: ${stillRacing}` : 'Všichni v cíli'}
+          </span>
+        </div>
+      )}
       <svg
         viewBox={mapData.viewBox}
         preserveAspectRatio="xMidYMid meet"
         aria-hidden="true"
-        className="h-full w-full"
+        className="min-h-0 flex-1 w-full"
       >
         <path
           d={mapData.path}
@@ -100,16 +128,29 @@ export function MiniMap() {
         ))}
         {players.map((player) => {
           const isP1 = player.id === localId;
+          const color = isP1 ? '#fbbf24' : '#38bdf8';
           return (
-            <circle
-              key={player.id}
-              cx={player.x}
-              cy={player.z}
-              r={mapData.playerRadius}
-              fill={isP1 ? '#fbbf24' : '#38bdf8'}
-              stroke="#ffffff"
-              strokeWidth={mapData.playerRadius * 0.3}
-            />
+            <g key={player.id}>
+              {size === 'large' && !player.isFinished && (
+                <circle
+                  cx={player.x}
+                  cy={player.z}
+                  r={mapData.playerRadius * 1.55}
+                  fill="none"
+                  stroke={color}
+                  strokeOpacity={0.65}
+                  strokeWidth={mapData.playerRadius * 0.25}
+                />
+              )}
+              <circle
+                cx={player.x}
+                cy={player.z}
+                r={mapData.playerRadius}
+                fill={color}
+                stroke="#ffffff"
+                strokeWidth={mapData.playerRadius * 0.3}
+              />
+            </g>
           );
         })}
       </svg>

@@ -11,14 +11,27 @@ function placeColor(place: number): string {
   return 'text-slate-400';
 }
 
+type StandingsSize = 'compact' | 'normal' | 'expanded' | 'large';
+
 interface LiveStandingsProps {
   compact?: boolean;
+  size?: StandingsSize;
 }
 
+const STANDINGS_CLASSES: Record<StandingsSize, string> = {
+  compact: 'w-38 bg-slate-900/85 px-2 py-1.5 text-[11px] low:hidden',
+  normal: 'w-44 bg-slate-900/85 px-2.5 py-2 text-xs low:hidden',
+  expanded:
+    'w-56 border border-amber-300/45 bg-slate-900/90 px-3 py-2 text-sm shadow-lg low:hidden',
+  large:
+    'w-60 sm:w-72 border border-white/15 bg-slate-900/90 px-3.5 py-2.5 text-sm shadow-xl',
+};
+
 /** Compact live race scoreboard showing every racer's position and lap/points. */
-export function LiveStandings({ compact = false }: LiveStandingsProps) {
+export function LiveStandings({ compact = false, size }: LiveStandingsProps) {
   const liveRacers = useGameStore((s) => s.liveRacers);
   const racers = useGameStore((s) => s.racers);
+  const totalLaps = useGameStore((s) => s.track.laps);
   const gameMode = useGameStore((s) => s.gameMode);
   const makeWay = useGameStore((s) => s.makeWay);
   const cup = useGameStore((s) => s.cup);
@@ -27,16 +40,14 @@ export function LiveStandings({ compact = false }: LiveStandingsProps) {
 
   if (liveRacers.length === 0) return null;
 
+  const resolvedSize: StandingsSize = size ?? (compact ? 'compact' : 'normal');
+  const isDetailed = resolvedSize === 'expanded' || resolvedSize === 'large';
   const sorted = [...liveRacers].sort((a, b) => a.place - b.place);
   const racerById = new Map(racers.map((r) => [r.id, r]));
 
   return (
     <div
-      className={`rounded-xl bg-slate-900/85 text-white ${
-        compact
-          ? 'w-38 px-2 py-1.5 text-[11px] low:hidden'
-          : 'w-44 px-2.5 py-2 text-xs low:hidden'
-      }`}
+      className={`rounded-xl text-white transition-all duration-300 ${STANDINGS_CLASSES[resolvedSize]}`}
     >
       <div className="mb-1 flex items-center justify-between border-b border-white/10 pb-0.5 text-[10px] font-bold tracking-wider text-slate-400 uppercase">
         <span>Pořadí</span>
@@ -71,12 +82,16 @@ export function LiveStandings({ compact = false }: LiveStandingsProps) {
                 ? `${cup.scores[entry.id] ?? 0} b.`
                 : entry.isFinished
                   ? 'Cíl'
-                  : `K${entry.lap}`;
+                  : isDetailed
+                    ? `K${entry.lap}/${totalLaps}`
+                    : `K${entry.lap}`;
 
           return (
             <li
               key={entry.id}
-              className={`flex items-center justify-between gap-1.5 rounded-md px-1.5 py-0.5 ${
+              className={`flex items-center justify-between gap-1.5 rounded-md px-1.5 ${
+                resolvedSize === 'large' ? 'py-1' : 'py-0.5'
+              } ${
                 isP1
                   ? 'bg-amber-400/20 font-bold text-amber-100'
                   : isP2

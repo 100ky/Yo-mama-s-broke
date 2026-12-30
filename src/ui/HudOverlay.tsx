@@ -129,6 +129,9 @@ export function HudOverlay() {
   const isDrifting = useGameStore((s) => s.isDrifting);
   const driftLevel = useGameStore((s) => s.driftLevel);
   const isBoosting = useGameStore((s) => s.isBoosting);
+  const isLapHighlight = useGameStore(
+    (s) => s.lapTimesMs.length > 0 && s.lapTimeMs < 3500,
+  );
   const fps = useGameStore((s) => s.fps);
   const togglePause = useGameStore((s) => s.togglePause);
   const returnToMenu = useGameStore((s) => s.returnToMenu);
@@ -183,7 +186,7 @@ export function HudOverlay() {
             <div className="flex flex-col items-start gap-2">
               <LapPanel />
               <ItemAndHealth player={1} />
-              <LiveStandings />
+              <LiveStandings size={isLapHighlight ? 'expanded' : 'normal'} />
               <div className="flex items-center gap-2 rounded-lg bg-slate-900/60 px-3 py-1.5 text-xs font-medium">
                 <span>{fps} FPS</span>
                 {online && (
@@ -209,7 +212,7 @@ export function HudOverlay() {
                     : undefined
                 }
               />
-              <MiniMap />
+              <MiniMap size={isLapHighlight ? 'expanded' : 'normal'} />
             </div>
           </div>
 
@@ -371,6 +374,13 @@ function SplitView({ player }: { player: 1 | 2 }) {
   );
   const speedKmh = useGameStore((s) => (isFirst ? s.speedKmh : s.p2SpeedKmh));
   const keyBindings = useGameStore((s) => s.keyBindings[player - 1]);
+  const isLapHighlight = useGameStore(
+    (s) =>
+      (s.lapTimesMs.length > 0 && s.lapTimeMs < 3500) ||
+      (s.p2LapTimesMs.length > 0 && s.p2LapTimeMs < 3500) ||
+      s.lapTimesMs.length >= s.track.laps ||
+      s.p2LapTimesMs.length >= s.track.laps,
+  );
 
   return (
     <div className="p-safe relative flex min-h-0 min-w-0 flex-1 flex-col justify-between">
@@ -391,7 +401,9 @@ function SplitView({ player }: { player: 1 | 2 }) {
             <ItemAndHealth player={player} compact />
           </div>
           <LapPanel player={player} compact />
-          {isFirst && <LiveStandings compact />}
+          {isFirst && (
+            <LiveStandings size={isLapHighlight ? 'expanded' : 'compact'} />
+          )}
           <div className="flex items-center gap-2 text-xs font-bold text-slate-950">
             {isFirst && <FrameRate />}
             {isDrifting && <DriftBadge level={driftLevel} />}
@@ -403,7 +415,7 @@ function SplitView({ player }: { player: 1 | 2 }) {
         {isFirst && (
           <div className="flex flex-col items-end gap-2">
             <RaceButtons compact />
-            <MiniMap />
+            <MiniMap size={isLapHighlight ? 'expanded' : 'normal'} />
           </div>
         )}
       </div>

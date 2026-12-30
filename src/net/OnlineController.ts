@@ -36,6 +36,8 @@ export interface OnlineControllerState {
   room: OnlineRoomInfo | null;
   playerId: string | null;
   peerStates: Readonly<Record<string, PeerConnState>>;
+  postRaceReadyIds: readonly string[];
+  postRaceRequiredIds: readonly string[];
   isBusy: boolean;
   error: string | null;
 }
@@ -46,6 +48,8 @@ class OnlineControllerImpl {
     room: null,
     playerId: null,
     peerStates: {},
+    postRaceReadyIds: [],
+    postRaceRequiredIds: [],
     isBusy: false,
     error: null,
   };
@@ -55,6 +59,7 @@ class OnlineControllerImpl {
   private reliableUnsub: (() => void) | null = null;
   private peerStateUnsub: (() => void) | null = null;
   private peerDisconnectUnsub: (() => void) | null = null;
+  private storeUnsub: (() => void) | null = null;
   private lobbyPollTimer: number | null = null;
   private heartbeatTimer: number | null = null;
 
@@ -162,22 +167,53 @@ class OnlineControllerImpl {
       this.handleReliableMessage(peerId, message);
     });
     this.peerDisconnectUnsub = transport.onPeerDisconnect((peerId) => {
-      const { room: activeRoom } = this.state;
-      if (
-        !activeRoom ||
-        useGameStore.getState().online === null ||
-        activeRoom.hostId !== peerId
-      ) {
+      const { room: activeRoom, playerId: myId } = this.state;
+      if (!activeRoom || useGameStore.getState().online === null) {
         return;
       }
-      this.handleHostDropped();
+      if (activeRoom.hostId === peerId) {
+        this.handleHostDropped();
+        return;
+      }
+      if (activeRoom.hostId === myId) {
+        const nextRequired = this.state.postRaceRequiredIds.filter(
+          (id) => id !== peerId,
+        );
+        const nextReady = this.state.postRaceReadyIds.filter(
+          (id) => id !== peerId && nextRequired.includes(id),
+        );
+        this.setState({
+          postRaceRequiredIds: nextRequired,
+          postRaceReadyIds: nextReady,
+        });
+        this.transport?.sendReliable('all', {
+          type: 'post-ready-state',
+          readyIds: nextReady,
+          requiredIds: nextRequired,
+        });
+        if (
+          nextReady.length > 0 &&
+          nextRequired.length > 0 &&
+          nextRequired.every((id) => nextReady.includes(id))
+        ) {
+          void this.returnToLobby();
+        }
+      }
     });
     transport.startSignaling();
+    this.storeUnsub?.();
+    this.storeUnsub = useGameStore.subscribe((state, prev) => {
+      if (state.upgrades !== prev.upgrades && this.state.room !== null) {
+        void this.updateMyUpgrades(state.upgrades);
+      }
+    });
 
     this.setState({
       room,
       playerId,
       peerStates: {},
+      postRaceReadyIds: [],
+      postRaceRequiredIds: [],
       isBusy: false,
       error: null,
     });
@@ -248,6 +284,76 @@ class OnlineControllerImpl {
     }
   }
 
+  async updateMyUpgrades(upgrades: UpgradeLevels): Promise<void> {
+    const { room, playerId } = this.state;
+    if (!room || !playerId || !this.token) return;
+    try {
+      const updated = await updateOnlineRoom({
+        code: room.code,
+        playerId,
+        token: this.token,
+        upgrades,
+      });
+      this.setState({ room: updated, error: null });
+    } catch {
+      // Next poll or race start retries syncing upgrades
+    }
+  }
+
+  async setLobbyReady(ready: boolean): Promise<void> {
+    const { room, playerId } = this.state;
+    if (!room || !playerId || !this.token) return;
+    try {
+      const updated = await updateOnlineRoom({
+        code: room.code,
+        playerId,
+        token: this.token,
+        ready,
+      });
+      this.setState({ room: updated, error: null });
+    } catch (error) {
+      this.setState({ error: (error as Error).message });
+    }
+  }
+
+  setPostRaceReady(ready: boolean): void {
+    const { room, playerId } = this.state;
+    if (!room || !playerId || !this.transport) return;
+    if (room.hostId === playerId) {
+      this.applyHostPostRaceReady(playerId, ready);
+      return;
+    }
+    const nextReady = ready
+      ? this.state.postRaceReadyIds.includes(playerId)
+        ? this.state.postRaceReadyIds
+        : [...this.state.postRaceReadyIds, playerId]
+      : this.state.postRaceReadyIds.filter((id) => id !== playerId);
+    this.setState({ postRaceReadyIds: nextReady });
+    this.transport.sendReliable(room.hostId, { type: 'post-ready', ready });
+  }
+
+  private applyHostPostRaceReady(memberId: string, ready: boolean): void {
+    const { postRaceRequiredIds, postRaceReadyIds } = this.state;
+    if (!postRaceRequiredIds.includes(memberId)) return;
+    const nextReadyIds = ready
+      ? postRaceReadyIds.includes(memberId)
+        ? postRaceReadyIds
+        : [...postRaceReadyIds, memberId]
+      : postRaceReadyIds.filter((id) => id !== memberId);
+    this.setState({ postRaceReadyIds: nextReadyIds });
+    this.transport?.sendReliable('all', {
+      type: 'post-ready-state',
+      readyIds: nextReadyIds,
+      requiredIds: postRaceRequiredIds,
+    });
+    if (
+      postRaceRequiredIds.length > 0 &&
+      postRaceRequiredIds.every((id) => nextReadyIds.includes(id))
+    ) {
+      void this.returnToLobby();
+    }
+  }
+
   async updateRoomSettings(patch: {
     trackId?: string;
     allowUpgrades?: boolean;
@@ -275,12 +381,13 @@ class OnlineControllerImpl {
 
     this.setState({ isBusy: true, error: null });
     try {
-      // Sync latest room players right before launching
+      // Sync latest room players and host upgrades right before launching
       const latestRoom = await updateOnlineRoom({
         code: room.code,
         playerId,
         token: this.token,
         status: 'racing',
+        upgrades: useGameStore.getState().upgrades,
       });
       this.setState({ room: latestRoom, isBusy: false });
 
@@ -303,6 +410,14 @@ class OnlineControllerImpl {
           : DEFAULT_UPGRADES,
       );
       const builds = racerUpgrades.map(buildFromUpgrades);
+
+      const humanIds = racers
+        .filter((r) => r.bot === undefined)
+        .map((r) => r.id);
+      this.setState({
+        postRaceReadyIds: [],
+        postRaceRequiredIds: humanIds,
+      });
 
       // Pause all Vercel/Redis polling during active racing
       this.stopLobbyTimers();
@@ -342,7 +457,23 @@ class OnlineControllerImpl {
   ): void {
     const { room, playerId } = this.state;
     if (!room || !playerId || !this.transport) return;
+
+    if (room.hostId === playerId) {
+      if (message.type === 'post-ready') {
+        this.applyHostPostRaceReady(peerId, message.ready);
+      }
+      return;
+    }
+
     if (peerId !== room.hostId) return;
+
+    if (message.type === 'post-ready-state') {
+      this.setState({
+        postRaceReadyIds: message.readyIds,
+        postRaceRequiredIds: message.requiredIds,
+      });
+      return;
+    }
 
     if (message.type === 'race-start') {
       const trackDef =
@@ -356,6 +487,13 @@ class OnlineControllerImpl {
       }));
       const racerUpgrades = message.racers.map((slot) => slot.upgrades);
       const builds = racerUpgrades.map(buildFromUpgrades);
+      const humanIds = message.racers
+        .filter((slot) => slot.isHuman)
+        .map((slot) => slot.id);
+      this.setState({
+        postRaceReadyIds: [],
+        postRaceRequiredIds: humanIds,
+      });
 
       this.stopLobbyTimers();
       this.transport.stopPolling();
@@ -410,9 +548,27 @@ class OnlineControllerImpl {
   }
 
   private resumeLobbyAfterRace(): void {
+    const { room, playerId } = this.state;
+    this.setState({
+      postRaceReadyIds: [],
+      postRaceRequiredIds: [],
+    });
     useGameStore.getState().exitOnlineToLobby();
     this.transport?.startSignaling();
     this.startLobbyTimers();
+    if (room && playerId && this.token && room.hostId !== playerId) {
+      void updateOnlineRoom({
+        code: room.code,
+        playerId,
+        token: this.token,
+        upgrades: useGameStore.getState().upgrades,
+        ready: false,
+      })
+        .then((updated) => this.setState({ room: updated }))
+        .catch(() => {});
+    } else {
+      void this.updateMyUpgrades(useGameStore.getState().upgrades);
+    }
     void this.pollLobbyRoom();
   }
 
@@ -447,6 +603,8 @@ class OnlineControllerImpl {
   }
 
   private cleanupLocal(): void {
+    this.storeUnsub?.();
+    this.storeUnsub = null;
     this.stopLobbyTimers();
     this.tearDownTransport();
     this.token = null;
@@ -454,6 +612,8 @@ class OnlineControllerImpl {
       room: null,
       playerId: null,
       peerStates: {},
+      postRaceReadyIds: [],
+      postRaceRequiredIds: [],
       isBusy: false,
     });
   }

@@ -46,6 +46,12 @@ export type ReliableMessage =
       readonly movables: readonly MovableLayoutItem[];
     }
   | { readonly type: 'return-lobby' }
+  | { readonly type: 'post-ready'; readonly ready: boolean }
+  | {
+      readonly type: 'post-ready-state';
+      readonly readyIds: readonly string[];
+      readonly requiredIds: readonly string[];
+    }
   | { readonly type: 'ping'; readonly ts: number }
   | { readonly type: 'pong'; readonly ts: number };
 

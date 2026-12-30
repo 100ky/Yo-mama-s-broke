@@ -7,6 +7,7 @@ import { sanitizeNickname } from '../net/protocol';
 import { TOYS, type ToyKind } from '../sim/racers';
 import { TRACKS } from '../sim/tracks';
 import { getPlayerToy, useGameStore } from '../store/gameStore';
+import { GarageModal } from './GarageModal';
 import { ToyPicture } from './ToyPicture';
 
 function useOnlineControllerState(): OnlineControllerState {
@@ -31,6 +32,7 @@ export function OnlineLobbyModal() {
   const setNickname = useGameStore((s) => s.setNickname);
   const closeOnlineLobby = useGameStore((s) => s.closeOnlineLobby);
   const localToy = useGameStore(getPlayerToy);
+  const money = useGameStore((s) => s.money);
   const upgrades = useGameStore((s) => s.upgrades);
   const classicTrackId = useGameStore((s) => s.classicTrack.id);
 
@@ -42,9 +44,13 @@ export function OnlineLobbyModal() {
   const [createIsPublic, setCreateIsPublic] = useState(true);
   const [createAllowUpgrades, setCreateAllowUpgrades] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [isGarageOpen, setIsGarageOpen] = useState(false);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      setIsGarageOpen(false);
+      return;
+    }
     if (joinCodePrefill) setCodeInput(joinCodePrefill);
     if (!room) {
       void onlineController.refreshPublicRooms();
@@ -52,7 +58,7 @@ export function OnlineLobbyModal() {
   }, [isOpen, joinCodePrefill, room]);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || isGarageOpen) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.code !== 'Escape') return;
       event.preventDefault();
@@ -62,7 +68,7 @@ export function OnlineLobbyModal() {
     window.addEventListener('keydown', handleKeyDown, { capture: true });
     return () =>
       window.removeEventListener('keydown', handleKeyDown, { capture: true });
-  }, [isOpen, room, closeOnlineLobby]);
+  }, [isOpen, isGarageOpen, room, closeOnlineLobby]);
 
   if (!isOpen) return null;
 
@@ -79,6 +85,17 @@ export function OnlineLobbyModal() {
       (p) => p.id !== playerId && peerStates[p.id] === 'failed',
     );
   const hostConnState = !isHost && room ? peerStates[room.hostId] : undefined;
+  const me = room?.players.find((p) => p.id === playerId);
+  const guests = room ? room.players.filter((p) => !p.isHost) : [];
+  const readyGuestsCount = guests.filter((p) => p.ready).length;
+  const allGuestsReady = guests.every((p) => p.ready);
+
+  const openGarage = () => {
+    if (room && !isHost && me?.ready) {
+      void onlineController.setLobbyReady(false);
+    }
+    setIsGarageOpen(true);
+  };
 
   const handleCopyInvite = () => {
     if (!room) return;
@@ -130,13 +147,24 @@ export function OnlineLobbyModal() {
                   {room.players.length}/6 hráčů · prázdná místa doplní boti
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={handleCopyInvite}
-                className="min-h-10 cursor-pointer rounded-xl border border-amber-400/50 bg-amber-500/15 px-3 text-xs font-bold text-amber-200 hover:bg-amber-500/25"
-              >
-                {copied ? 'Odkaz zkopírován!' : 'Zkopírovat odkaz'}
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={openGarage}
+                  className="min-h-10 cursor-pointer rounded-xl border border-amber-400/50 bg-amber-400 px-3 text-xs font-black text-slate-950 hover:bg-amber-300"
+                >
+                  {room.allowUpgrades
+                    ? `🔧 Dílna · ${money} Kč`
+                    : `🎨 Lakovna · ${money} Kč`}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCopyInvite}
+                  className="min-h-10 cursor-pointer rounded-xl border border-amber-400/50 bg-amber-500/15 px-3 text-xs font-bold text-amber-200 hover:bg-amber-500/25"
+                >
+                  {copied ? 'Odkaz zkopírován!' : 'Zkopírovat odkaz'}
+                </button>
+              </div>
             </div>
 
             {error && (
@@ -217,6 +245,21 @@ export function OnlineLobbyModal() {
                       {player.isHost ? ' · Host' : ''}
                       {isMe ? ' · Ty' : ''}
                     </p>
+                    {room.allowUpgrades && (
+                      <p className="mt-0.5 font-sans text-[11px] font-semibold text-amber-300/90 tabular-nums">
+                        🔩{player.upgrades.sturdy} ⚙️{player.upgrades.spring} 🛞
+                        {player.upgrades.wheels}
+                      </p>
+                    )}
+                    {!player.isHost && (
+                      <p
+                        className={`mt-1 text-[11px] font-bold ${
+                          player.ready ? 'text-emerald-300' : 'text-amber-300'
+                        }`}
+                      >
+                        {player.ready ? '✓ Připraven' : 'Čeká se…'}
+                      </p>
+                    )}
                   </div>
                 );
               })}
@@ -342,6 +385,12 @@ export function OnlineLobbyModal() {
                   {TRACK_NAME_BY_ID.get(room.trackId) ?? room.trackId}
                 </p>
               )}
+              {!room.allowUpgrades && (
+                <p className="text-[11px] text-slate-400">
+                  Férovka = všichni jedou bez vylepšení (přepni na Vlastní
+                  dílna, aby upgrady platily).
+                </p>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
@@ -355,15 +404,32 @@ export function OnlineLobbyModal() {
               {isHost ? (
                 <button
                   type="button"
-                  disabled={isBusy || hasConnectingPeer}
+                  disabled={isBusy || hasConnectingPeer || !allGuestsReady}
                   onClick={() => void onlineController.startRace()}
                   className="min-h-11 cursor-pointer rounded-xl bg-emerald-500 px-6 text-sm font-black text-slate-950 hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {hasConnectingPeer
                     ? 'Navazuje se spojení…'
-                    : isBusy
-                      ? 'Spouštím…'
-                      : 'Odstartovat závod'}
+                    : !allGuestsReady
+                      ? `Čekám na hráče (${readyGuestsCount + 1}/${room.players.length})`
+                      : isBusy
+                        ? 'Spouštím…'
+                        : 'Odstartovat závod'}
+                </button>
+              ) : hostConnState === 'open' ? (
+                <button
+                  type="button"
+                  aria-pressed={Boolean(me?.ready)}
+                  onClick={() =>
+                    void onlineController.setLobbyReady(!me?.ready)
+                  }
+                  className={`min-h-11 cursor-pointer rounded-xl px-5 text-sm font-black ${
+                    me?.ready
+                      ? 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
+                      : 'bg-amber-400 text-slate-950 hover:bg-amber-300'
+                  }`}
+                >
+                  {me?.ready ? '✓ Připraven (zrušit)' : 'Potvrdit připravenost'}
                 </button>
               ) : (
                 <p
@@ -373,11 +439,9 @@ export function OnlineLobbyModal() {
                       : 'text-amber-300'
                   }`}
                 >
-                  {hostConnState === 'open'
-                    ? 'Spojeno! Čeká se na start od Hosta…'
-                    : hostConnState === 'failed'
-                      ? 'Spojení P2P selhalo — zkus připojit znovu'
-                      : 'Připojuji se k Hostovi přes WebRTC…'}
+                  {hostConnState === 'failed'
+                    ? 'Spojení P2P selhalo — zkus připojit znovu'
+                    : 'Připojuji se k Hostovi přes WebRTC…'}
                 </p>
               )}
             </div>
@@ -393,41 +457,27 @@ export function OnlineLobbyModal() {
                   Zvol si nick a vyraž na trať přes WebRTC (zdarma na Vercelu)
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={closeOnlineLobby}
-                className="min-h-10 cursor-pointer rounded-xl bg-slate-800 px-3 text-xs font-bold text-slate-200 hover:bg-slate-700"
-              >
-                Zavřít
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={openGarage}
+                  className="min-h-10 cursor-pointer rounded-xl border border-amber-400/50 bg-amber-400 px-3 text-xs font-black text-slate-950 hover:bg-amber-300"
+                >
+                  🔧 Dílna · {money} Kč
+                </button>
+                <button
+                  type="button"
+                  onClick={closeOnlineLobby}
+                  className="min-h-10 cursor-pointer rounded-xl bg-slate-800 px-3 text-xs font-bold text-slate-200 hover:bg-slate-700"
+                >
+                  Zavřít
+                </button>
+              </div>
             </div>
 
             {error && (
               <p className="rounded-xl border border-rose-500/50 bg-rose-950/60 px-3 py-2 text-xs font-semibold text-rose-200">
                 {error}
-              </p>
-            )}
-
-            {hostConnState === 'failed' && (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-500/60 bg-rose-950/60 px-3 py-2 text-xs text-rose-100">
-                <span>
-                  Přímé P2P spojení se nezdařilo (pravděpodobně přísný mobilní
-                  nebo firemní NAT). Zkus Wi-Fi nebo se připoj znovu.
-                </span>
-                <button
-                  type="button"
-                  onClick={() => onlineController.retryConnection()}
-                  className="min-h-11 shrink-0 cursor-pointer rounded-xl bg-rose-500 px-3 font-bold text-white hover:bg-rose-400"
-                >
-                  Zkusit znovu
-                </button>
-              </div>
-            )}
-
-            {hasFailedPeer && (
-              <p className="rounded-xl border border-amber-500/50 bg-amber-950/50 px-3 py-2 text-xs font-semibold text-amber-200">
-                S jedním z hráčů selhalo přímé P2P spojení (přísný NAT /
-                firewall).
               </p>
             )}
 
@@ -625,6 +675,12 @@ export function OnlineLobbyModal() {
           </div>
         )}
       </div>
+
+      <GarageModal
+        isOpen={isGarageOpen}
+        isFairPlay={room !== null && !room.allowUpgrades}
+        onClose={() => setIsGarageOpen(false)}
+      />
     </div>
   );
 }

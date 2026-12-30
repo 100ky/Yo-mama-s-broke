@@ -12,6 +12,7 @@ import { useGameStore } from '../store/gameStore';
 interface GarageModalProps {
   isOpen: boolean;
   onClose: () => void;
+  isFairPlay?: boolean;
 }
 
 const UPGRADE_ITEMS: readonly {
@@ -40,8 +41,18 @@ const UPGRADE_ITEMS: readonly {
   },
 ];
 
-export function GarageModal({ isOpen, onClose }: GarageModalProps) {
+export function GarageModal({
+  isOpen,
+  onClose,
+  isFairPlay = false,
+}: GarageModalProps) {
   const playerCount = useGameStore((s) => s.playerCount);
+  const online = useGameStore((s) => s.online);
+  const isOnlineContext = useGameStore(
+    (s) => s.online !== null || s.isOnlineLobbyOpen,
+  );
+  const isOnlineFairPlay =
+    isFairPlay || (online !== null && !online.allowUpgrades);
   const money = useGameStore((s) => s.money);
   const upgrades = useGameStore((s) => s.upgrades);
   const p2Money = useGameStore((s) => s.p2Money);
@@ -65,7 +76,8 @@ export function GarageModal({ isOpen, onClose }: GarageModalProps) {
     text: string;
   } | null>(null);
 
-  const activePlayer: 1 | 2 = playerCount === 2 ? selectedPlayer : 1;
+  const activePlayer: 1 | 2 =
+    !isOnlineContext && playerCount === 2 ? selectedPlayer : 1;
   const activeMoney = activePlayer === 2 ? p2Money : money;
   const activeUpgrades = activePlayer === 2 ? p2Upgrades : upgrades;
   const activePaint = activePlayer === 2 ? p2Paint : paint;
@@ -99,7 +111,7 @@ export function GarageModal({ isOpen, onClose }: GarageModalProps) {
       role="dialog"
       aria-modal="true"
       aria-label="Dílna"
-      className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-slate-950/82 p-4"
+      className="pointer-events-auto fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/82 p-4"
     >
       <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900 p-5 text-slate-100 shadow-2xl">
         <div className="mb-4 flex items-start justify-between gap-3">
@@ -112,7 +124,9 @@ export function GarageModal({ isOpen, onClose }: GarageModalProps) {
           </div>
           <div className="rounded-xl border border-amber-400/40 bg-amber-500/15 px-3 py-1.5 text-right">
             <span className="block text-[10px] font-semibold tracking-wide text-amber-200 uppercase">
-              {playerCount === 2 ? `Kasa · ${activePlayer}. hráč` : 'Kasa'}
+              {!isOnlineContext && playerCount === 2
+                ? `Kasa · ${activePlayer}. hráč`
+                : 'Kasa'}
             </span>
             <span className="font-sans text-lg font-black text-amber-300 tabular-nums">
               {activeMoney} Kč
@@ -120,7 +134,7 @@ export function GarageModal({ isOpen, onClose }: GarageModalProps) {
           </div>
         </div>
 
-        {playerCount === 2 && (
+        {!isOnlineContext && playerCount === 2 && (
           <div className="mb-4 grid grid-cols-2 gap-2">
             <button
               type="button"
@@ -155,11 +169,21 @@ export function GarageModal({ isOpen, onClose }: GarageModalProps) {
           </div>
         )}
 
+        {isOnlineFairPlay && (
+          <p className="mb-3 rounded-xl border border-emerald-500/40 bg-emerald-950/50 px-3 py-2 text-xs text-emerald-100">
+            Režim <strong>Férovka</strong>: všichni jedou se základním autem
+            (0/0/0). Výkonnostní vylepšení fungují jen v režimu{' '}
+            <strong>Vlastní dílna</strong> nebo offline — Lakovna funguje i
+            tady.
+          </p>
+        )}
+
         <div className="flex flex-col gap-3">
           {UPGRADE_ITEMS.map(({ stat, name, desc, badge }) => {
             const level = activeUpgrades[stat];
             const cost = getUpgradeCost(level);
             const canAfford = cost !== null && activeMoney >= cost;
+            const isLockedByFairPlay = isOnlineFairPlay && cost !== null;
             return (
               <div
                 key={stat}
@@ -190,17 +214,23 @@ export function GarageModal({ isOpen, onClose }: GarageModalProps) {
 
                 <button
                   type="button"
-                  disabled={!canAfford}
+                  disabled={isOnlineFairPlay || !canAfford}
                   onClick={() => buyUpgrade(stat, activePlayer)}
                   className={`min-h-11 min-w-24 shrink-0 rounded-xl px-3 font-sans text-sm font-bold tabular-nums transition-colors ${
                     cost === null
                       ? 'bg-emerald-500/20 text-emerald-300'
-                      : canAfford
-                        ? 'cursor-pointer bg-amber-400 text-slate-950 hover:bg-amber-300'
-                        : 'cursor-not-allowed bg-slate-800 text-slate-500'
+                      : isLockedByFairPlay
+                        ? 'cursor-not-allowed bg-slate-800 text-slate-400'
+                        : canAfford
+                          ? 'cursor-pointer bg-amber-400 text-slate-950 hover:bg-amber-300'
+                          : 'cursor-not-allowed bg-slate-800 text-slate-500'
                   }`}
                 >
-                  {cost === null ? 'MAX' : `${cost} Kč`}
+                  {cost === null
+                    ? 'MAX'
+                    : isLockedByFairPlay
+                      ? 'Férovka'
+                      : `${cost} Kč`}
                 </button>
               </div>
             );
@@ -268,7 +298,7 @@ export function GarageModal({ isOpen, onClose }: GarageModalProps) {
           </p>
         )}
 
-        {bots.length > 0 && (
+        {!isOnlineContext && bots.length > 0 && (
           <div className="mt-4 rounded-xl border border-slate-700/70 bg-slate-950/40 p-3">
             <h3 className="mb-2 text-[11px] font-bold tracking-wide text-slate-400 uppercase">
               Soupeři (boti nakupují sami)

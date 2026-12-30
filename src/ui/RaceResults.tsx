@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { onlineController } from '../net/OnlineController';
+import {
+  type OnlineControllerState,
+  onlineController,
+} from '../net/OnlineController';
 import { TRACKS } from '../sim/tracks';
 import { PLAYER_CAR_ID, SECOND_PLAYER_CAR_ID } from '../sim/types';
 import { UPGRADE_STAT_LABELS } from '../sim/upgrades';
@@ -10,6 +13,19 @@ import {
 } from '../store/gameStore';
 import { formatTime } from './formatTime';
 import { GarageModal } from './GarageModal';
+import { LiveStandings } from './LiveStandings';
+import { MiniMap } from './MiniMap';
+
+function FinishLivePanel() {
+  const liveRacers = useGameStore((s) => s.liveRacers);
+  if (liveRacers.length === 0) return null;
+  return (
+    <div className="flex flex-col items-center gap-3">
+      <MiniMap size="large" />
+      <LiveStandings size="large" />
+    </div>
+  );
+}
 
 /** The race comes out as a till receipt: racers are the items, place the total. */
 export function RaceResults() {
@@ -37,14 +53,31 @@ export function RaceResults() {
   const returnToMenu = useGameStore((s) => s.returnToMenu);
   const againRef = useRef<HTMLButtonElement | null>(null);
   const [isGarageOpen, setIsGarageOpen] = useState(false);
+  const [onlineState, setOnlineState] = useState<OnlineControllerState>(() =>
+    onlineController.getState(),
+  );
 
   useEffect(() => {
     againRef.current?.focus();
   }, []);
 
+  useEffect(
+    () =>
+      onlineController.subscribe(() =>
+        setOnlineState(onlineController.getState()),
+      ),
+    [],
+  );
+
   const isOnline = online !== null;
   const isTwoPlayers = !isOnline && playerCount === 2;
   const localId = getLocalPlayerId({ online });
+  const { postRaceReadyIds, postRaceRequiredIds } = onlineState;
+  const amPostReady = isOnline && postRaceReadyIds.includes(localId);
+  const totalOnlineHumans = Math.max(1, postRaceRequiredIds.length);
+  const postReadyCount = postRaceReadyIds.filter((id) =>
+    postRaceRequiredIds.includes(id),
+  ).length;
   const p1Place = standings.findIndex(({ id }) => id === localId) + 1;
   const p2Place =
     standings.findIndex(({ id }) => id === SECOND_PLAYER_CAR_ID) + 1;
@@ -60,7 +93,9 @@ export function RaceResults() {
         : racerName(id);
   const garageLabel = isTwoPlayers
     ? `Dílna (1P ${money} · 2P ${p2Money} Kč)`
-    : `Dílna (${money} Kč)`;
+    : isOnline && !online.allowUpgrades
+      ? `Lakovna (${money} Kč)`
+      : `Dílna (${money} Kč)`;
   const formatBought = (id: string) => {
     const bought = lastBotBought[id];
     if (!bought || bought.length === 0) return null;
@@ -77,7 +112,7 @@ export function RaceResults() {
     return (
       <section
         aria-label="Výsledky kola stavby dráhy"
-        className="p-safe absolute inset-0 flex items-center justify-center gap-6 bg-slate-950/60 portrait:flex-col"
+        className="p-safe absolute inset-0 flex flex-wrap items-center justify-center gap-5 overflow-y-auto bg-slate-950/60 portrait:flex-col"
       >
         <div className="receipt relative w-full max-w-md bg-zinc-50 px-6 py-5 font-mono text-sm text-zinc-800">
           <h2 className="text-center text-base font-bold">
@@ -238,6 +273,8 @@ export function RaceResults() {
           </button>
         </div>
 
+        <FinishLivePanel />
+
         <GarageModal
           isOpen={isGarageOpen}
           onClose={() => setIsGarageOpen(false)}
@@ -256,7 +293,7 @@ export function RaceResults() {
     return (
       <section
         aria-label="Výsledky šampionátu"
-        className="p-safe absolute inset-0 flex items-center justify-center gap-6 bg-slate-950/60 portrait:flex-col"
+        className="p-safe absolute inset-0 flex flex-wrap items-center justify-center gap-5 overflow-y-auto bg-slate-950/60 portrait:flex-col"
       >
         <div className="receipt relative w-full max-w-md bg-zinc-50 px-6 py-5 font-mono text-sm text-zinc-800">
           <h2 className="text-center text-base font-bold">
@@ -402,6 +439,8 @@ export function RaceResults() {
           </button>
         </div>
 
+        <FinishLivePanel />
+
         <GarageModal
           isOpen={isGarageOpen}
           onClose={() => setIsGarageOpen(false)}
@@ -413,9 +452,9 @@ export function RaceResults() {
   return (
     <section
       aria-label="Výsledky závodu"
-      className="p-safe absolute inset-0 flex items-center justify-center gap-6 bg-slate-950/45 portrait:flex-col"
+      className="p-safe absolute inset-0 flex flex-wrap items-center justify-center gap-5 overflow-y-auto bg-slate-950/45 portrait:flex-col"
     >
-      <div className="receipt relative w-xs bg-zinc-50 px-6 py-5 font-mono text-sm text-zinc-800">
+      <div className="receipt relative w-full max-w-sm bg-zinc-50 px-6 py-5 font-mono text-sm text-zinc-800">
         <h2 className="text-center text-base font-bold">Yo Mama's Broke</h2>
         <p className="text-center">Trať {trackName}</p>
 
@@ -441,6 +480,11 @@ export function RaceResults() {
               >
                 <span className="truncate">
                   {i + 1}. {label}
+                  {isOnline && postRaceReadyIds.includes(id) && (
+                    <span className="ml-1 font-sans text-xs font-bold text-emerald-700">
+                      ✓
+                    </span>
+                  )}
                 </span>
                 <span className="shrink-0">
                   {totalMs === null ? 'ještě jede' : formatTime(totalMs)}
@@ -558,14 +602,25 @@ export function RaceResults() {
             <button
               ref={againRef}
               type="button"
-              onClick={() => void onlineController.returnToLobby()}
-              className="min-h-12 cursor-pointer rounded-xl bg-emerald-500 px-6 font-bold text-slate-950 active:bg-emerald-400"
+              onClick={() => onlineController.setPostRaceReady(!amPostReady)}
+              className={`min-h-12 cursor-pointer rounded-xl px-6 font-bold ${
+                amPostReady
+                  ? 'bg-sky-400 text-slate-950 active:bg-sky-300'
+                  : 'bg-emerald-500 text-slate-950 active:bg-emerald-400'
+              }`}
             >
-              Zpět do pokoje
+              {totalOnlineHumans <= 1
+                ? 'Zpět do pokoje'
+                : amPostReady
+                  ? `✓ Potvrzeno · čekám (${postReadyCount}/${totalOnlineHumans})`
+                  : `Potvrdit další kolo (${postReadyCount}/${totalOnlineHumans})`}
             </button>
             <button
               type="button"
-              onClick={() => setIsGarageOpen(true)}
+              onClick={() => {
+                if (amPostReady) onlineController.setPostRaceReady(false);
+                setIsGarageOpen(true);
+              }}
               className="min-h-12 cursor-pointer rounded-xl bg-amber-400 px-6 font-bold text-slate-950 active:bg-amber-300"
             >
               {garageLabel}
@@ -605,6 +660,8 @@ export function RaceResults() {
           </>
         )}
       </div>
+
+      <FinishLivePanel />
 
       <GarageModal
         isOpen={isGarageOpen}

@@ -283,7 +283,7 @@ export async function joinRoom(
     token,
     nick: sanitizeNick(input.nick),
     toy,
-    ready: true,
+    ready: false,
     upgrades: sanitizeApiUpgrades(input.upgrades),
     isHost: false,
     lastSeenAt: now,
