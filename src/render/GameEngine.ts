@@ -13,9 +13,11 @@ import {
 } from '../sim/types';
 import { getRacerUpgrades, useGameStore } from '../store/gameStore';
 import { AdaptiveQuality } from './AdaptiveQuality';
+import type { CarVisualRig } from './CarVisualRig';
 import { ChaseCamera } from './ChaseCamera';
 import type { RoomLighting } from './rooms/Room';
 import { Stage } from './Stage';
+import { splitScreen, type Viewport } from './splitScreen';
 
 const TELEMETRY_INTERVAL_MS = 100;
 const SHADOW_MAP_SIZE = 1024;
@@ -85,6 +87,15 @@ export class GameEngine {
   private readonly haze = CLEAR_HAZE.clone();
   private readonly hemiLight: THREE.HemisphereLight;
   private readonly sunLight: THREE.DirectionalLight;
+  /** Shadow maps of the sun, one around each player of the split screen. */
+  private readonly shadows: readonly [
+    THREE.DirectionalLightShadow,
+    THREE.DirectionalLightShadow,
+  ];
+  private readonly viewports: readonly [Viewport, Viewport] = [
+    { x: 0, y: 0, width: 1, height: 1 },
+    { x: 0, y: 0, width: 1, height: 1 },
+  ];
   private readonly roomLighting: RoomLighting;
   private stage: Stage;
   private pickedTrack: TrackDefinition | null = null;
@@ -148,8 +159,7 @@ export class GameEngine {
       antialias: !isSoftwareGpu,
       powerPreference: 'high-performance',
     });
-    this.renderer.setPixelRatio(this.quality.dpr);
-    this.renderer.setSize(host.clientWidth, host.clientHeight);
+    this.fitCanvas();
     this.renderer.shadowMap.enabled = this.shadowsEnabled;
     this.renderer.shadowMap.autoUpdate = false;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -168,6 +178,18 @@ export class GameEngine {
     this.scene.add(this.hemiLight);
 
     this.sunLight = new THREE.DirectionalLight(0xffe3b5, 2.2);
+    this.sunLight.position.copy(SUN_OFFSET);
+    this.sunLight.castShadow = this.shadowsEnabled;
+    const { shadow } = this.sunLight;
+    shadow.mapSize.set(SHADOW_MAP_SIZE, SHADOW_MAP_SIZE);
+    shadow.camera.near = 20;
+    shadow.camera.far = 200;
+    shadow.camera.left = -SHADOW_HALF_EXTENT;
+    shadow.camera.right = SHADOW_HALF_EXTENT;
+    shadow.camera.top = SHADOW_HALF_EXTENT;
+    shadow.camera.bottom = -SHADOW_HALF_EXTENT;
+    this.shadows = [shadow, shadow.clone()];
+    this.scene.add(this.sunLight, this.sunLight.target);
     this.roomLighting = {
       hemi: this.hemiLight,
       sun: this.sunLight,
@@ -177,26 +199,13 @@ export class GameEngine {
       baseHemiGround: this.hemiLight.groundColor.clone(),
       baseSunColor: this.sunLight.color.clone(),
     };
-    this.sunLight.position.copy(SUN_OFFSET);
-    this.sunLight.castShadow = this.shadowsEnabled;
-    this.sunLight.shadow.mapSize.set(SHADOW_MAP_SIZE, SHADOW_MAP_SIZE);
-    this.sunLight.shadow.camera.near = 20;
-    this.sunLight.shadow.camera.far = 200;
-    this.sunLight.shadow.camera.left = -SHADOW_HALF_EXTENT;
-    this.sunLight.shadow.camera.right = SHADOW_HALF_EXTENT;
-    this.sunLight.shadow.camera.top = SHADOW_HALF_EXTENT;
-    this.sunLight.shadow.camera.bottom = -SHADOW_HALF_EXTENT;
-    this.scene.add(this.sunLight);
-    this.scene.add(this.sunLight.target);
-
     this.stage = this.createStage();
 
     this.handleResize = () => {
       const width = this.host.clientWidth;
       const height = Math.max(1, this.host.clientHeight);
       this.quality.setMaxDpr(readMaxDpr());
-      this.renderer.setPixelRatio(this.quality.dpr);
-      this.renderer.setSize(width, height);
+      this.fitCanvas();
       this.setCameraAspect(this.chase.camera, width / height);
       this.setCameraAspect(this.secondChase.camera, width / height);
     };
@@ -407,74 +416,27 @@ export class GameEngine {
 
     if (isSplit) {
       stage.sync(this.accumulator / FIXED_DT, clampedDt);
-      const bottomHeight = Math.floor(height / 2);
-      const topHeight = height - bottomHeight;
+      splitScreen(width, height, this.viewports);
       this.renderer.setScissorTest(true);
-
-      this.setCameraAspect(this.chase.camera, width / Math.max(1, topHeight));
-      this.chase.follow(
-        player,
-        clampedDt,
-        snapshot.cars[stage.playerIndex].isBoosting,
-      );
-      if (this.shadowsEnabled) {
-        this.shadowFocus
-          .copy(player.forward)
-          .setY(0)
-          .multiplyScalar(SHADOW_LEAD)
-          .add(player.root.position);
-        this.aimSun(this.shadowFocus);
-        this.renderer.shadowMap.needsUpdate = true;
-      } else {
-        this.renderer.shadowMap.needsUpdate = false;
-      }
-      this.resetAtmosphere();
-      stage.adaptToCamera(
-        clampedDt,
-        this.chase.camera.position,
-        this.haze,
-        CLEAR_HAZE,
-        this.roomLighting,
-      );
-      this.renderer.setViewport(0, bottomHeight, width, topHeight);
-      this.renderer.setScissor(0, bottomHeight, width, topHeight);
-      this.fitReach(this.chase.camera);
-      this.renderer.render(this.scene, this.chase.camera);
-
-      this.setCameraAspect(
-        this.secondChase.camera,
-        width / Math.max(1, bottomHeight),
-      );
+      const [first, second] = this.viewports;
       const secondIdx = stage.playerIndices[1];
-      this.secondChase.follow(
-        secondPlayer,
+      this.renderSplitView(
+        first,
+        this.chase,
+        player,
+        snapshot.cars[stage.playerIndex].isBoosting,
         clampedDt,
-        secondIdx !== undefined ? snapshot.cars[secondIdx].isBoosting : false,
+        true,
       );
-      if (this.shadowsEnabled) {
-        this.shadowFocus
-          .copy(secondPlayer.forward)
-          .setY(0)
-          .multiplyScalar(SHADOW_LEAD)
-          .add(secondPlayer.root.position);
-        this.aimSun(this.shadowFocus);
-        this.renderer.shadowMap.needsUpdate = true;
-      } else {
-        this.renderer.shadowMap.needsUpdate = false;
-      }
-      // Pass dt = 0 so room animations do not advance twice per frame
-      this.resetAtmosphere();
-      stage.adaptToCamera(
-        0,
-        this.secondChase.camera.position,
-        this.haze,
-        CLEAR_HAZE,
-        this.roomLighting,
+      this.renderSplitView(
+        second,
+        this.secondChase,
+        secondPlayer,
+        secondIdx !== undefined && snapshot.cars[secondIdx].isBoosting,
+        clampedDt,
+        false,
       );
-      this.renderer.setViewport(0, 0, width, bottomHeight);
-      this.renderer.setScissor(0, 0, width, bottomHeight);
-      this.fitReach(this.secondChase.camera);
-      this.renderer.render(this.scene, this.secondChase.camera);
+      this.sunLight.shadow = this.shadows[0];
     } else {
       this.renderer.setScissorTest(false);
       this.renderer.setViewport(0, 0, width, height);
@@ -533,10 +495,76 @@ export class GameEngine {
     this.stats?.update();
   }
 
+  /**
+   * One half of the screen. Each has a shadow map of its own, so that in lower
+   * quality they can take turns in drawing the shadows.
+   */
+  private renderSplitView(
+    { x, y, width, height }: Viewport,
+    chase: ChaseCamera,
+    toy: CarVisualRig,
+    isBoosting: boolean,
+    dt: number,
+    isFirst: boolean,
+  ): void {
+    const { camera } = chase;
+    const shadow = this.shadows[isFirst ? 0 : 1];
+    this.sunLight.shadow = shadow;
+    this.setCameraAspect(camera, width / height);
+    chase.follow(toy, dt, isBoosting);
+
+    const isOnTurn = this.frameCount % 2 === (isFirst ? 0 : 1);
+    const updateShadow =
+      this.shadowsEnabled &&
+      (this.quality.tier === 0 || isOnTurn || shadow.map === null);
+    if (updateShadow) {
+      this.shadowFocus
+        .copy(toy.forward)
+        .setY(0)
+        .multiplyScalar(SHADOW_LEAD)
+        .add(toy.root.position);
+      this.aimSun(this.shadowFocus);
+    }
+    this.renderer.shadowMap.needsUpdate = updateShadow;
+
+    this.resetAtmosphere();
+    // The animations of the room must not advance twice per frame
+    this.stage.adaptToCamera(
+      isFirst ? dt : 0,
+      camera.position,
+      this.haze,
+      CLEAR_HAZE,
+      this.roomLighting,
+    );
+    this.renderer.setViewport(x, y, width, height);
+    this.renderer.setScissor(x, y, width, height);
+    this.fitReach(camera);
+    this.renderer.render(this.scene, camera);
+  }
+
   private applyQuality(): void {
     const { dpr, hasShadows } = this.quality;
-    if (dpr !== this.renderer.getPixelRatio()) this.renderer.setPixelRatio(dpr);
+    if (dpr !== this.renderer.getPixelRatio()) this.fitCanvas();
     this.setShadowsEnabled(hasShadows);
+  }
+
+  /**
+   * On displays scaled to 125 % the page may be some whole pixels and a half wide.
+   * The canvas then ends at the last whole one, as stretching it would blur it all.
+   */
+  private fitCanvas(): void {
+    const { host, renderer } = this;
+    const { dpr } = this.quality;
+    const width = host.clientWidth;
+    const height = Math.max(1, host.clientHeight);
+    renderer.setPixelRatio(dpr);
+    renderer.setSize(width, height, false);
+    const { domElement } = renderer;
+    const isNative = dpr === window.devicePixelRatio;
+    const shownWidth = isNative ? domElement.width / dpr : width;
+    const shownHeight = isNative ? domElement.height / dpr : height;
+    domElement.style.width = `${shownWidth}px`;
+    domElement.style.height = `${shownHeight}px`;
   }
 
   private setShadowsEnabled(enabled: boolean): void {
@@ -746,6 +774,7 @@ export class GameEngine {
     }
 
     this.stage.dispose();
+    for (const shadow of this.shadows) shadow.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }

@@ -6,6 +6,8 @@ const SLOW_FRAME_MS = 22;
  * under 16.7 ms, however fast the GPU is.
  */
 const SMOOTH_FRAME_MS = 17.5;
+/** A single hiccup must not look like a slow GPU [ms]. */
+const LONGEST_COUNTED_MS = 50;
 const LOWER_DELAY_MS = 1000;
 const RAISE_DELAY_MS = 4000;
 /** After a raise that was too much, the next one waits this many times longer. */
@@ -17,7 +19,7 @@ const WARMUP_MS = 1500;
 interface Quality {
   /** Pixel ratio of the canvas. */
   dpr: number;
-  /** 0 = shadows every frame, 1 = every 2nd frame (single view), 2 = off. */
+  /** 0 = shadows every frame, 1 = every 2nd frame, 2 = off. */
   tier: 0 | 1 | 2;
 }
 
@@ -65,7 +67,8 @@ export class AdaptiveQuality implements Quality {
   /** Takes in the length of another frame; true if the quality has changed. */
   addFrame(frameMs: number, nowMs: number): boolean {
     if (frameMs <= 0 || frameMs >= 200) return false;
-    this.frameMs = this.frameMs * 0.92 + frameMs * 0.08;
+    this.frameMs =
+      this.frameMs * 0.92 + Math.min(frameMs, LONGEST_COUNTED_MS) * 0.08;
     if (nowMs < this.warmupUntilMs) return false;
 
     const { dpr, tier } = this;
@@ -98,15 +101,17 @@ export class AdaptiveQuality implements Quality {
       return;
     }
     if (this.dpr > 1.01) this.soften(1);
-    else if (this.tier === 0 && this.frameMs > 24) this.tier = 1;
+    // A blurry picture is worse than one with simpler shadows
+    else if (this.tier === 0) this.tier = 1;
+    else if (this.dpr > 0.86) this.soften(0.85);
+    else if (this.tier < 2 && this.frameMs > 26) this.tier = 2;
     else if (this.dpr > 0.73) this.soften(0.72);
-    else if (this.tier < 2 && this.frameMs > 30) this.tier = 2;
     else if (this.dpr > 0.61 && this.frameMs > 28) this.soften(0.6);
   }
 
   private raise(): void {
     const { dpr, tier, maxDpr } = this;
-    if (dpr < Math.min(0.72, maxDpr) - 0.01) this.sharpen(0.72);
+    if (dpr < Math.min(0.85, maxDpr) - 0.01) this.sharpen(0.85);
     else if (tier === 2) this.tier = 1;
     else if (dpr < Math.min(1, maxDpr) - 0.01) this.sharpen(1);
     else if (tier === 1) this.tier = 0;

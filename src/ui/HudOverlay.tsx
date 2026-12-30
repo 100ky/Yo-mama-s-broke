@@ -104,13 +104,8 @@ export function HudOverlay() {
   const speedKmh = useGameStore((s) => s.speedKmh);
   const isDrifting = useGameStore((s) => s.isDrifting);
   const isBoosting = useGameStore((s) => s.isBoosting);
-  const p2SpeedKmh = useGameStore((s) => s.p2SpeedKmh);
-  const p2IsDrifting = useGameStore((s) => s.p2IsDrifting);
-  const p2IsBoosting = useGameStore((s) => s.p2IsBoosting);
   const fps = useGameStore((s) => s.fps);
-  const muted = useGameStore((s) => s.muted);
   const togglePause = useGameStore((s) => s.togglePause);
-  const toggleMuted = useGameStore((s) => s.toggleMuted);
   const returnToMenu = useGameStore((s) => s.returnToMenu);
   const startRace = useGameStore((s) => s.startRace);
   const [isKeysOpen, setIsKeysOpen] = useState(false);
@@ -136,116 +131,10 @@ export function HudOverlay() {
   return (
     <div className="pointer-events-none absolute inset-0">
       {isSplitHud ? (
-        <div className="flex h-full flex-col">
-          {/* Top half: Player 1 */}
-          <div className="p-safe relative flex min-h-0 flex-1 flex-col justify-between">
-            <div className="absolute inset-x-0 top-[18%] flex justify-center">
-              <RaceMessage player={1} showGlobalCountdown={false} />
-            </div>
-
-            <div className="flex items-start justify-between">
-              <div className="flex flex-col items-start gap-1.5">
-                <div className="flex items-center gap-2">
-                  <span className="rounded-md bg-red-600/90 px-2 py-0.5 text-xs font-bold text-white">
-                    Hráč 1
-                  </span>
-                  <ItemAndHealth player={1} compact />
-                </div>
-                <LapPanel player={1} compact />
-                <div className="flex items-center gap-2 rounded-lg bg-slate-900/60 px-2.5 py-1 text-xs font-medium">
-                  <span>{fps} FPS</span>
-                  {isDrifting && (
-                    <span className="rounded bg-amber-500 px-1.5 py-0.5 font-bold text-slate-950">
-                      DRIFT
-                    </span>
-                  )}
-                  {isBoosting && (
-                    <span className="rounded bg-cyan-400 px-1.5 py-0.5 font-bold text-slate-950">
-                      TURBO!
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              <div className="pointer-events-auto flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={toggleMuted}
-                  className="min-h-10 min-w-10 rounded-xl bg-slate-900/85 px-3 text-xs font-semibold text-slate-100 active:bg-slate-700"
-                >
-                  {muted ? 'Zvuk OFF' : 'Zvuk ON'}
-                </button>
-                <button
-                  type="button"
-                  onClick={togglePause}
-                  className="min-h-10 min-w-10 rounded-xl bg-slate-900/85 px-3 text-xs font-semibold text-slate-100 active:bg-slate-700"
-                >
-                  {phase === 'paused' ? 'Pokračovat' : 'Pauza'}
-                </button>
-              </div>
-            </div>
-
-            <div className="flex items-end justify-between">
-              <p className="rounded-lg bg-slate-900/60 px-2.5 py-1 text-xs text-slate-200 pointer-coarse:hidden">
-                {formatBindingsHint(keyBindings[0])}
-              </p>
-              <div className="rounded-xl bg-slate-900/85 px-3 py-1.5 text-right">
-                <span className="text-2xl leading-none font-black text-white tabular-nums">
-                  {speedKmh}
-                </span>
-                <span className="ml-1 text-xs font-semibold text-slate-300">
-                  km/h
-                </span>
-              </div>
-            </div>
-          </div>
-
-          <div className="h-0.5 shrink-0 border-y border-white/25 bg-slate-950/90" />
-
-          {/* Bottom half: Player 2 */}
-          <div className="p-safe relative flex min-h-0 flex-1 flex-col justify-between">
-            <div className="absolute inset-x-0 top-[18%] flex justify-center">
-              <RaceMessage player={2} showGlobalCountdown={false} />
-            </div>
-
-            <div className="flex items-start justify-between">
-              <div className="flex flex-col items-start gap-1.5">
-                <div className="flex items-center gap-2">
-                  <span className="rounded-md bg-blue-600/90 px-2 py-0.5 text-xs font-bold text-white">
-                    Hráč 2
-                  </span>
-                  <ItemAndHealth player={2} compact />
-                </div>
-                <LapPanel player={2} compact />
-                <div className="flex items-center gap-2">
-                  {p2IsDrifting && (
-                    <span className="rounded bg-sky-400 px-1.5 py-0.5 text-xs font-bold text-slate-950">
-                      DRIFT
-                    </span>
-                  )}
-                  {p2IsBoosting && (
-                    <span className="rounded bg-cyan-400 px-1.5 py-0.5 text-xs font-bold text-slate-950">
-                      TURBO!
-                    </span>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            <div className="flex items-end justify-between">
-              <p className="rounded-lg bg-slate-900/60 px-2.5 py-1 text-xs text-slate-200 pointer-coarse:hidden">
-                {formatBindingsHint(keyBindings[1])} · Esc pauza
-              </p>
-              <div className="rounded-xl bg-slate-900/85 px-3 py-1.5 text-right">
-                <span className="text-2xl leading-none font-black text-white tabular-nums">
-                  {p2SpeedKmh}
-                </span>
-                <span className="ml-1 text-xs font-semibold text-slate-300">
-                  km/h
-                </span>
-              </div>
-            </div>
-          </div>
+        <div className="flex h-full flex-col landscape:flex-row-reverse">
+          <SplitView player={1} />
+          <div className="h-0.5 w-full shrink-0 bg-slate-950/90 landscape:h-full landscape:w-0.5" />
+          <SplitView player={2} />
 
           {/* Shared countdown overlay */}
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
@@ -277,22 +166,7 @@ export function HudOverlay() {
               </div>
             </div>
 
-            <div className="pointer-events-auto flex items-center gap-2">
-              <button
-                type="button"
-                onClick={toggleMuted}
-                className="min-h-11 min-w-11 rounded-xl bg-slate-900/85 px-3 text-xs font-semibold text-slate-100 active:bg-slate-700"
-              >
-                {muted ? 'Zvuk OFF' : 'Zvuk ON'}
-              </button>
-              <button
-                type="button"
-                onClick={togglePause}
-                className="min-h-11 min-w-11 rounded-xl bg-slate-900/85 px-3 text-xs font-semibold text-slate-100 active:bg-slate-700"
-              >
-                {phase === 'paused' ? 'Pokračovat' : 'Pauza'}
-              </button>
-            </div>
+            <RaceButtons />
           </div>
 
           <div className="flex items-end justify-between pointer-coarse:justify-center">
@@ -354,6 +228,107 @@ export function HudOverlay() {
         isOpen={phase === 'paused' && isKeysOpen}
         onClose={() => setIsKeysOpen(false)}
       />
+    </div>
+  );
+}
+
+/**
+ * Half of the screen of one player, laid over the same half that splitScreen.ts
+ * gives to the camera.
+ */
+function SplitView({ player }: { player: 1 | 2 }) {
+  const isFirst = player === 1;
+  const isDrifting = useGameStore((s) =>
+    isFirst ? s.isDrifting : s.p2IsDrifting,
+  );
+  const isBoosting = useGameStore((s) =>
+    isFirst ? s.isBoosting : s.p2IsBoosting,
+  );
+  const speedKmh = useGameStore((s) => (isFirst ? s.speedKmh : s.p2SpeedKmh));
+  const keyBindings = useGameStore((s) => s.keyBindings[player - 1]);
+
+  return (
+    <div className="p-safe relative flex min-h-0 min-w-0 flex-1 flex-col justify-between">
+      <div className="absolute inset-x-0 top-[18%] flex justify-center">
+        <RaceMessage player={player} showGlobalCountdown={false} />
+      </div>
+
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex min-w-0 flex-col items-start gap-1.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <span
+              className={`rounded-md px-2 py-0.5 text-xs font-bold text-white ${
+                isFirst ? 'bg-red-600/90' : 'bg-blue-600/90'
+              }`}
+            >
+              Hráč {player}
+            </span>
+            <ItemAndHealth player={player} compact />
+          </div>
+          <LapPanel player={player} compact />
+          <div className="flex items-center gap-2 text-xs font-bold text-slate-950">
+            {isFirst && <FrameRate />}
+            {isDrifting && (
+              <span
+                className={`rounded px-1.5 py-0.5 ${
+                  isFirst ? 'bg-amber-500' : 'bg-sky-400'
+                }`}
+              >
+                DRIFT
+              </span>
+            )}
+            {isBoosting && (
+              <span className="rounded bg-cyan-400 px-1.5 py-0.5">TURBO!</span>
+            )}
+          </div>
+        </div>
+        {isFirst && <RaceButtons compact />}
+      </div>
+
+      <div className="flex items-end justify-between gap-2">
+        <p className="rounded-lg bg-slate-900/60 px-2.5 py-1 text-xs text-slate-200 pointer-coarse:hidden">
+          {formatBindingsHint(keyBindings)}
+          {isFirst ? '' : ' · Esc pauza'}
+        </p>
+        <div className="rounded-xl bg-slate-900/85 px-3 py-1.5 text-right whitespace-nowrap">
+          <span className="text-2xl leading-none font-black text-white tabular-nums">
+            {speedKmh}
+          </span>
+          <span className="ml-1 text-xs font-semibold text-slate-300">
+            km/h
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function FrameRate() {
+  const fps = useGameStore((s) => s.fps);
+  return (
+    <span className="rounded-lg bg-slate-900/60 px-2.5 py-1 font-medium text-white">
+      {fps} FPS
+    </span>
+  );
+}
+
+function RaceButtons({ compact = false }: { compact?: boolean }) {
+  const phase = useGameStore((s) => s.phase);
+  const muted = useGameStore((s) => s.muted);
+  const togglePause = useGameStore((s) => s.togglePause);
+  const toggleMuted = useGameStore((s) => s.toggleMuted);
+  const className = `${
+    compact ? 'min-h-10 min-w-10' : 'min-h-11 min-w-11'
+  } rounded-xl bg-slate-900/85 px-3 text-xs font-semibold whitespace-nowrap text-slate-100 active:bg-slate-700`;
+
+  return (
+    <div className="pointer-events-auto flex items-center gap-2">
+      <button type="button" onClick={toggleMuted} className={className}>
+        {muted ? 'Zvuk OFF' : 'Zvuk ON'}
+      </button>
+      <button type="button" onClick={togglePause} className={className}>
+        {phase === 'paused' ? 'Pokračovat' : 'Pauza'}
+      </button>
     </div>
   );
 }

@@ -32,6 +32,25 @@ describe('AdaptiveQuality', () => {
     },
   );
 
+  it('does not mind single hiccups', () => {
+    const quality = new AdaptiveQuality(2, false);
+    const play = createPlayer(quality, 240);
+    play(10, () => 4);
+    for (let i = 0; i < 5; i += 1) {
+      expect(quality.addFrame(190, 10_500 + i * 1000)).toBe(false);
+      play(1, () => 4);
+    }
+    expect(quality).toMatchObject({ dpr: 2, tier: 0 });
+  });
+
+  it('gives up shadows rather than sharpness', () => {
+    const quality = new AdaptiveQuality(1, false);
+    const drawMs = () => [16, 10, 4][quality.tier] + 14 * quality.dpr ** 2;
+    createPlayer(quality, 60)(8, drawMs);
+    expect(quality.tier).toBe(1);
+    expect(quality.dpr).toBeGreaterThan(0.8);
+  });
+
   // Zooming the page out makes the pixel ratio of the display smaller
   it.each([0.5, 1, 1.5])(
     'gets everything back after a long slowdown with a pixel ratio of %d',

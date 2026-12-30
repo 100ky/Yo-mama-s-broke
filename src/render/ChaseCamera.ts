@@ -14,7 +14,9 @@ const LOOK_AHEAD = 2.5;
 const LOOK_ABOVE = 1;
 /** Half of the height of the picture at the distance of 1 m. */
 const HALF_VIEW = Math.tan(THREE.MathUtils.degToRad(31));
-const BASE_FOV = THREE.MathUtils.radToDeg(2 * Math.atan(HALF_VIEW));
+/** Half of the width that shows the road in bends, unless it takes too much height. */
+const HALF_ROAD_VIEW = 0.62;
+const MAX_HALF_VIEW = 0.7;
 const BOOST_FOV_KICK = 6;
 
 /** Point above the centreline, measured from the start line [m]. */
@@ -48,6 +50,15 @@ const TOUR_FROM = 6;
 const TOUR_SPEED = 20;
 const TOUR_HEIGHT = 9;
 const TOUR_LOOK_AHEAD = 30;
+
+/** A narrow picture, such as half of the screen, sees more to the sides [deg]. */
+export function getRaceFov(aspect: number): number {
+  const halfView = Math.max(
+    HALF_VIEW,
+    Math.min(MAX_HALF_VIEW, HALF_ROAD_VIEW / aspect),
+  );
+  return THREE.MathUtils.radToDeg(2 * Math.atan(halfView));
+}
 
 /** How much of the way to its goal something makes in one frame. */
 const approach = (rate: number, dt: number) => 1 - Math.exp(-rate * dt);
@@ -93,10 +104,13 @@ export class ChaseCamera {
 
   follow(car: CarVisualRig, dt: number, isBoosting = false): void {
     this.fillScreen();
-    const targetFov = BASE_FOV + (isBoosting ? BOOST_FOV_KICK : 0);
-    if (Math.abs(this.camera.fov - targetFov) > 0.05) {
-      this.camera.fov += (targetFov - this.camera.fov) * approach(8, dt);
-      this.camera.updateProjectionMatrix();
+    const { camera } = this;
+    const targetFov =
+      getRaceFov(camera.aspect) + (isBoosting ? BOOST_FOV_KICK : 0);
+    if (Math.abs(camera.fov - targetFov) > 0.05) {
+      const part = this.needsCut ? 1 : approach(8, dt);
+      camera.fov += (targetFov - camera.fov) * part;
+      camera.updateProjectionMatrix();
     }
     const { position } = car.root;
     const pitch = Math.asin(car.forward.y);
