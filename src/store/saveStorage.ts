@@ -2,6 +2,13 @@ import {
   type PlayerKeyBindings,
   sanitizeKeyBindings,
 } from '../input/keyBindings';
+import {
+  type CareerStats,
+  type PaintFinishId,
+  sanitizeCareerStats,
+  sanitizePaintId,
+  sanitizeUnlockedPaints,
+} from '../sim/cosmetics';
 import { LIVING_ROOM_TRACK } from '../sim/tracks';
 import {
   type BotEconomies,
@@ -31,6 +38,10 @@ export interface SaveData {
   p2Money?: number;
   p2Upgrades?: UpgradeLevels;
   botEconomies?: BotEconomies;
+  paint?: PaintFinishId;
+  p2Paint?: PaintFinishId;
+  unlockedPaints?: readonly PaintFinishId[];
+  stats?: CareerStats;
 }
 
 /** Anything can be missing or damaged. */
@@ -53,6 +64,10 @@ interface StoredSave {
   p2Money?: unknown;
   p2Upgrades?: unknown;
   botEconomies?: unknown;
+  paint?: unknown;
+  p2Paint?: unknown;
+  unlockedPaints?: unknown;
+  stats?: unknown;
 }
 
 const asText = (value: unknown) =>
@@ -77,6 +92,10 @@ function readSave(json: string): SaveData | null {
     p2Money,
     p2Upgrades,
     botEconomies,
+    paint,
+    p2Paint,
+    unlockedPaints,
+    stats,
   }: StoredSave = JSON.parse(json);
   if (version !== 1 && version !== 2) return null;
 
@@ -113,6 +132,16 @@ function readSave(json: string): SaveData | null {
   if (savedP2Upgrades !== undefined) save.p2Upgrades = savedP2Upgrades;
   const savedBotEconomies = sanitizeBotEconomies(botEconomies);
   if (savedBotEconomies !== undefined) save.botEconomies = savedBotEconomies;
+  const savedPaint = sanitizePaintId(paint);
+  if (savedPaint !== undefined) save.paint = savedPaint;
+  const savedP2Paint = sanitizePaintId(p2Paint);
+  if (savedP2Paint !== undefined) save.p2Paint = savedP2Paint;
+  const savedUnlockedPaints = sanitizeUnlockedPaints(unlockedPaints);
+  if (savedUnlockedPaints !== undefined) {
+    save.unlockedPaints = savedUnlockedPaints;
+  }
+  const savedStats = sanitizeCareerStats(stats);
+  if (savedStats !== undefined) save.stats = savedStats;
   return save;
 }
 

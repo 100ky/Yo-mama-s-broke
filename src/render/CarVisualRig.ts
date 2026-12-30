@@ -1,4 +1,9 @@
 import * as THREE from 'three';
+import {
+  DEFAULT_PAINT,
+  getPaintFinish,
+  type PaintFinishId,
+} from '../sim/cosmetics';
 import type { CarSnapshot, Vec3 } from '../sim/types';
 import type { UpgradeLevels } from '../sim/upgrades';
 import type { DebrisSystem } from './DebrisSystem';
@@ -57,10 +62,13 @@ export abstract class CarVisualRig {
   private readonly casters: THREE.Mesh[] = [];
   private upgradeMesh: THREE.Mesh | null = null;
   private lastUpgradeKey = '0,0,0';
+  private lastPaintId: PaintFinishId = DEFAULT_PAINT;
   private lastDamageMask = 0;
   private rattleTime = 0;
   private readonly debrisVelocity: Vec3 = { x: 0, y: 0, z: 0 };
   private readonly material: THREE.MeshStandardMaterial;
+  private readonly baseMetalness: number;
+  private readonly baseRoughness: number;
   private lights: THREE.Mesh | null = null;
   /** 0 when the lamps are off, 1 when they shine fully. */
   private glow = 0;
@@ -90,6 +98,8 @@ export abstract class CarVisualRig {
   /** All parts share the material; the rig disposes it with its texture. */
   constructor(material: THREE.MeshStandardMaterial) {
     this.material = material;
+    this.baseMetalness = material.metalness;
+    this.baseRoughness = material.roughness;
     // From the start, because a change would compile another shader in a race
     this.material.transparent = true;
     this.root.name = 'car_root';
@@ -123,6 +133,23 @@ export abstract class CarVisualRig {
     for (const part of this.detachableParts) {
       part.visible = true;
     }
+  }
+
+  /** Tints the shared toy material without adding any extra draw calls. */
+  applyPaint(paintId: PaintFinishId): void {
+    if (paintId === this.lastPaintId) return;
+    this.lastPaintId = paintId;
+    if (!this.upgradeAnchors) return;
+    const finish = getPaintFinish(paintId);
+    this.material.color.setHex(finish.tint);
+    this.material.metalness = Math.min(
+      0.85,
+      this.baseMetalness + finish.metalnessBonus,
+    );
+    this.material.roughness = Math.max(
+      0.12,
+      this.baseRoughness * finish.roughnessScale,
+    );
   }
 
   /** Attaches batched 3D upgrade visuals matching the racer's current levels. */

@@ -489,3 +489,39 @@ describe('save backup export and import', () => {
     expect(store().money).toBe(150);
   });
 });
+
+describe('Lakovna paint finishes and career stats', () => {
+  beforeEach(() => {
+    store().resetProgress();
+    useGameStore.setState({
+      stats: { races: 0, wins: 0, cupsWon: 0 },
+      payoutAwardedRaceId: -1,
+    });
+  });
+
+  it('buys, unlocks, and equips paints across players', () => {
+    expect(store().selectOrBuyPaint('mint', 1)).toBe(false);
+    expect(store().paint).toBe('classic');
+
+    useGameStore.setState({ money: 200 });
+    expect(store().selectOrBuyPaint('mint', 1)).toBe(true);
+    expect(store().money).toBe(20);
+    expect(store().paint).toBe('mint');
+    expect(store().unlockedPaints).toContain('mint');
+
+    // Once unlocked, equipping it for P2 costs nothing
+    expect(store().selectOrBuyPaint('mint', 2)).toBe(true);
+    expect(store().p2Paint).toBe('mint');
+  });
+
+  it('counts completed races and wins once per raceId', () => {
+    store().startRace();
+    const standings = [
+      { id: 'player', totalMs: 30_000 },
+      { id: 'bot-1', totalMs: 31_000 },
+    ];
+    store().finishRace(standings);
+    store().finishRace(standings);
+    expect(store().stats).toEqual({ races: 1, wins: 1, cupsWon: 0 });
+  });
+});

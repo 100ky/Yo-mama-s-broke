@@ -9,6 +9,14 @@ import {
 import { sanitizeNickname } from '../net/protocol';
 import type { SessionDriver } from '../session/SessionDriver';
 import {
+  type CareerStats,
+  DEFAULT_CAREER_STATS,
+  DEFAULT_PAINT,
+  DEFAULT_UNLOCKED_PAINTS,
+  getPaintFinish,
+  type PaintFinishId,
+} from '../sim/cosmetics';
+import {
   type CupRaceScoreEntry,
   getCupBonusForPlace,
   scoreCupRace,
@@ -221,6 +229,11 @@ export interface GameStoreState {
   lastBotPayouts: Readonly<Record<string, number>>;
   /** Upgrades bought by each bot right after the just-finished race. */
   lastBotBought: Readonly<Record<string, readonly UpgradeStat[]>>;
+  /** Equipped paint finish for player 1 and player 2. */
+  paint: PaintFinishId;
+  p2Paint: PaintFinishId;
+  unlockedPaints: readonly PaintFinishId[];
+  stats: CareerStats;
   /** Guards against paying prize money twice when bots finish later. */
   payoutAwardedRaceId: number;
   /** Number of local human players on PC. */
@@ -263,6 +276,7 @@ export interface GameStoreState {
   /** Results from the winner to the last racer, empty until all humans finish. */
   standings: readonly Standing[];
   buyUpgrade: (stat: UpgradeStat, player?: 1 | 2) => boolean;
+  selectOrBuyPaint: (paintId: PaintFinishId, player?: 1 | 2) => boolean;
   resetProgress: () => void;
   exportSave: () => string;
   importSave: (code: string) => boolean;
@@ -346,6 +360,18 @@ export function getRacerUpgrades(
   return state.botEconomies[id]?.upgrades ?? DEFAULT_UPGRADES;
 }
 
+export function getRacerPaint(
+  state: Pick<GameStoreState, 'paint' | 'p2Paint' | 'online'>,
+  id: string,
+): PaintFinishId {
+  if (state.online) {
+    return id === state.online.playerId ? state.paint : DEFAULT_PAINT;
+  }
+  if (id === PLAYER_CAR_ID) return state.paint;
+  if (id === SECOND_PLAYER_CAR_ID) return state.p2Paint;
+  return DEFAULT_PAINT;
+}
+
 function buildRacers(
   playerCount: 1 | 2,
   firstToy: ToyKind,
@@ -410,6 +436,10 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   botEconomies: save.botEconomies ?? DEFAULT_BOT_ECONOMIES,
   lastBotPayouts: {},
   lastBotBought: {},
+  paint: save.paint ?? DEFAULT_PAINT,
+  p2Paint: save.p2Paint ?? DEFAULT_PAINT,
+  unlockedPaints: save.unlockedPaints ?? DEFAULT_UNLOCKED_PAINTS,
+  stats: save.stats ?? DEFAULT_CAREER_STATS,
   payoutAwardedRaceId: -1,
   playerCount: savedPlayerCount,
   secondToy: savedToy2.kind,
@@ -455,6 +485,31 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     }
     return true;
   },
+  selectOrBuyPaint: (paintId, player = 1) => {
+    const state = get();
+    if (state.unlockedPaints.includes(paintId)) {
+      set(player === 2 ? { p2Paint: paintId } : { paint: paintId });
+      return true;
+    }
+    const finish = getPaintFinish(paintId);
+    const wallet = player === 2 ? state.p2Money : state.money;
+    if (wallet < finish.cost) return false;
+    const nextUnlocked = [...state.unlockedPaints, paintId];
+    if (player === 2) {
+      set({
+        p2Money: wallet - finish.cost,
+        p2Paint: paintId,
+        unlockedPaints: nextUnlocked,
+      });
+    } else {
+      set({
+        money: wallet - finish.cost,
+        paint: paintId,
+        unlockedPaints: nextUnlocked,
+      });
+    }
+    return true;
+  },
   resetProgress: () =>
     set({
       money: 0,
@@ -466,6 +521,9 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       botEconomies: DEFAULT_BOT_ECONOMIES,
       lastBotPayouts: {},
       lastBotBought: {},
+      paint: DEFAULT_PAINT,
+      p2Paint: DEFAULT_PAINT,
+      unlockedPaints: DEFAULT_UNLOCKED_PAINTS,
     }),
   exportSave: () => exportSaveCode(buildSaveData(get())),
   importSave: (code) => {
@@ -499,6 +557,10 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       botEconomies: imported.botEconomies ?? DEFAULT_BOT_ECONOMIES,
       lastBotPayouts: {},
       lastBotBought: {},
+      paint: imported.paint ?? DEFAULT_PAINT,
+      p2Paint: imported.p2Paint ?? DEFAULT_PAINT,
+      unlockedPaints: imported.unlockedPaints ?? DEFAULT_UNLOCKED_PAINTS,
+      stats: imported.stats ?? DEFAULT_CAREER_STATS,
       playerCount: nextPlayerCount,
       secondToy: nextToy2.kind,
       nickname: imported.nickname ? sanitizeNickname(imported.nickname) : '',
@@ -1102,6 +1164,18 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       };
       const lastBotPayouts: Record<string, number> = {};
       const lastBotBought: Record<string, readonly UpgradeStat[]> = {};
+      const winnerId = standings[0]?.id;
+      const localId = getLocalPlayerId(state);
+      const wonRace =
+        winnerId === localId ||
+        (state.online === null &&
+          state.playerCount === 2 &&
+          winnerId === SECOND_PLAYER_CAR_ID);
+      const bumpStats = (wonCup = false): CareerStats => ({
+        races: state.stats.races + 1,
+        wins: state.stats.wins + (wonRace ? 1 : 0),
+        cupsWon: state.stats.cupsWon + (wonCup ? 1 : 0),
+      });
 
       if (state.gameMode === 'make-way' && state.makeWay) {
         const safeBonuses: RoundBonuses = bonuses ?? {
@@ -1179,6 +1253,11 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
           botEconomies: nextBotEconomies,
           lastBotPayouts,
           lastBotBought,
+          stats: bumpStats(
+            scored.winnerId === PLAYER_CAR_ID ||
+              (state.playerCount === 2 &&
+                scored.winnerId === SECOND_PLAYER_CAR_ID),
+          ),
           payoutAwardedRaceId: state.raceId,
         };
       }
@@ -1247,6 +1326,11 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
           botEconomies: nextBotEconomies,
           lastBotPayouts,
           lastBotBought,
+          stats: bumpStats(
+            scored.winnerId === PLAYER_CAR_ID ||
+              (state.playerCount === 2 &&
+                scored.winnerId === SECOND_PLAYER_CAR_ID),
+          ),
           payoutAwardedRaceId: state.raceId,
         };
       }
@@ -1263,6 +1347,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
           p2LastPayout: 0,
           lastBotPayouts: {},
           lastBotBought: {},
+          stats: bumpStats(false),
           payoutAwardedRaceId: state.raceId,
         };
       }
@@ -1301,6 +1386,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         botEconomies: nextBotEconomies,
         lastBotPayouts,
         lastBotBought,
+        stats: bumpStats(false),
         payoutAwardedRaceId: state.raceId,
       };
     }),
@@ -1371,6 +1457,10 @@ function buildSaveData(state: GameStoreState): SaveData {
     p2Money: state.p2Money,
     p2Upgrades: state.p2Upgrades,
     botEconomies: state.botEconomies,
+    paint: state.paint,
+    p2Paint: state.p2Paint,
+    unlockedPaints: state.unlockedPaints,
+    stats: state.stats,
   };
 }
 
@@ -1391,6 +1481,10 @@ useGameStore.subscribe((state, previous) => {
     p2Money,
     p2Upgrades,
     botEconomies,
+    paint,
+    p2Paint,
+    unlockedPaints,
+    stats,
     online,
   } = state;
   if (
@@ -1408,7 +1502,11 @@ useGameStore.subscribe((state, previous) => {
     upgrades !== previous.upgrades ||
     p2Money !== previous.p2Money ||
     p2Upgrades !== previous.p2Upgrades ||
-    botEconomies !== previous.botEconomies
+    botEconomies !== previous.botEconomies ||
+    paint !== previous.paint ||
+    p2Paint !== previous.p2Paint ||
+    unlockedPaints !== previous.unlockedPaints ||
+    stats !== previous.stats
   ) {
     writeSave(buildSaveData(state));
   }

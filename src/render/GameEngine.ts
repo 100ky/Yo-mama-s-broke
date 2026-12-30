@@ -13,7 +13,11 @@ import {
   WINDING_TICKS,
   type WorldSnapshot,
 } from '../sim/types';
-import { getRacerUpgrades, useGameStore } from '../store/gameStore';
+import {
+  getRacerPaint,
+  getRacerUpgrades,
+  useGameStore,
+} from '../store/gameStore';
 import { AdaptiveQuality } from './AdaptiveQuality';
 import type { CarVisualRig } from './CarVisualRig';
 import { ChaseCamera } from './ChaseCamera';
@@ -106,6 +110,8 @@ export class GameEngine {
   private upgrades = useGameStore.getState().upgrades;
   private p2Upgrades = useGameStore.getState().p2Upgrades;
   private botEconomies = useGameStore.getState().botEconomies;
+  private paint = useGameStore.getState().paint;
+  private p2Paint = useGameStore.getState().p2Paint;
 
   // Pre-allocated scratch vectors to avoid per-frame GC allocations
   private readonly shadowFocus = new THREE.Vector3();
@@ -274,6 +280,7 @@ export class GameEngine {
     const state = useGameStore.getState();
     const { track, racers, online } = state;
     const racerUpgrades = racers.map(({ id }) => getRacerUpgrades(state, id));
+    const racerPaints = racers.map(({ id }) => getRacerPaint(state, id));
     const stage = new Stage(
       track,
       racers,
@@ -281,6 +288,7 @@ export class GameEngine {
       online?.session,
       online ? [online.playerId] : undefined,
       online !== null,
+      racerPaints,
     );
     this.activeOnlineSession = online?.session ?? null;
     this.scene.add(stage.root);
@@ -364,6 +372,8 @@ export class GameEngine {
       upgrades,
       p2Upgrades,
       botEconomies,
+      paint,
+      p2Paint,
       track,
       playerCount,
       keyBindings,
@@ -378,6 +388,8 @@ export class GameEngine {
       this.upgrades = upgrades;
       this.p2Upgrades = p2Upgrades;
       this.botEconomies = botEconomies;
+      this.paint = paint;
+      this.p2Paint = p2Paint;
       this.racers = racers;
       this.pickedTrack = track;
       this.raceId = raceId;
@@ -397,6 +409,7 @@ export class GameEngine {
       upgrades !== this.upgrades ||
       p2Upgrades !== this.p2Upgrades ||
       botEconomies !== this.botEconomies;
+    const paintsChanged = paint !== this.paint || p2Paint !== this.p2Paint;
 
     if (track !== this.stage.definition) {
       // Building a stage blocks the page, so the menu shows the pick first
@@ -406,6 +419,8 @@ export class GameEngine {
       this.upgrades = upgrades;
       this.p2Upgrades = p2Upgrades;
       this.botEconomies = botEconomies;
+      this.paint = paint;
+      this.p2Paint = p2Paint;
       this.stage.dispose();
       this.stage = this.createStage();
       this.chase.showTrack();
@@ -418,6 +433,11 @@ export class GameEngine {
         racers.map(({ id }) => getRacerUpgrades(state, id)),
       );
     }
+    if (paintsChanged && track === this.stage.definition) {
+      this.paint = paint;
+      this.p2Paint = p2Paint;
+      this.stage.updatePaints(racers.map(({ id }) => getRacerPaint(state, id)));
+    }
     if (racers !== this.racers) {
       const nextSlotKey = racers.map(({ id }) => id).join(',');
       this.racers = racers;
@@ -425,6 +445,8 @@ export class GameEngine {
         this.upgrades = upgrades;
         this.p2Upgrades = p2Upgrades;
         this.botEconomies = botEconomies;
+        this.paint = paint;
+        this.p2Paint = p2Paint;
         this.stage.dispose();
         this.stage = this.createStage();
         this.chase.showToy();
@@ -433,6 +455,7 @@ export class GameEngine {
         this.stage.lineUp(
           racers,
           racers.map(({ id }) => getRacerUpgrades(state, id)),
+          racers.map(({ id }) => getRacerPaint(state, id)),
         );
         this.chase.showToy();
       }

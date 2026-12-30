@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { PAINT_FINISHES } from '../sim/cosmetics';
 import { PLAYER_CAR_ID, SECOND_PLAYER_CAR_ID } from '../sim/types';
 import {
   DEFAULT_ECONOMY,
@@ -48,6 +49,11 @@ export function GarageModal({ isOpen, onClose }: GarageModalProps) {
   const racers = useGameStore((s) => s.racers);
   const botEconomies = useGameStore((s) => s.botEconomies);
   const buyUpgrade = useGameStore((s) => s.buyUpgrade);
+  const paint = useGameStore((s) => s.paint);
+  const p2Paint = useGameStore((s) => s.p2Paint);
+  const unlockedPaints = useGameStore((s) => s.unlockedPaints);
+  const stats = useGameStore((s) => s.stats);
+  const selectOrBuyPaint = useGameStore((s) => s.selectOrBuyPaint);
   const resetProgress = useGameStore((s) => s.resetProgress);
   const exportSave = useGameStore((s) => s.exportSave);
   const importSave = useGameStore((s) => s.importSave);
@@ -62,6 +68,7 @@ export function GarageModal({ isOpen, onClose }: GarageModalProps) {
   const activePlayer: 1 | 2 = playerCount === 2 ? selectedPlayer : 1;
   const activeMoney = activePlayer === 2 ? p2Money : money;
   const activeUpgrades = activePlayer === 2 ? p2Upgrades : upgrades;
+  const activePaint = activePlayer === 2 ? p2Paint : paint;
 
   const p1Name = racers.find(({ id }) => id === PLAYER_CAR_ID)?.name ?? '1P';
   const p2Name =
@@ -199,6 +206,67 @@ export function GarageModal({ isOpen, onClose }: GarageModalProps) {
             );
           })}
         </div>
+
+        <div className="mt-4 rounded-xl border border-slate-700/70 bg-slate-950/45 p-3">
+          <div className="mb-2 flex flex-wrap items-baseline justify-between gap-1">
+            <h3 className="text-[11px] font-bold tracking-wide text-slate-300 uppercase">
+              Lakovna
+            </h3>
+            <span className="text-[11px] text-slate-400">
+              Pro plechové a dřevěné hračky
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+            {PAINT_FINISHES.map((finish) => {
+              const unlocked = unlockedPaints.includes(finish.id);
+              const equipped = activePaint === finish.id;
+              const canAfford = unlocked || activeMoney >= finish.cost;
+              return (
+                <button
+                  key={finish.id}
+                  type="button"
+                  disabled={!canAfford}
+                  aria-pressed={equipped}
+                  onClick={() => selectOrBuyPaint(finish.id, activePlayer)}
+                  className={`flex min-h-11 items-center gap-2 rounded-xl border px-2.5 py-2 text-left text-xs transition-colors ${
+                    equipped
+                      ? 'border-amber-400 bg-amber-500/20 text-white'
+                      : unlocked
+                        ? 'cursor-pointer border-slate-700 bg-slate-900 text-slate-200 hover:border-slate-500'
+                        : canAfford
+                          ? 'cursor-pointer border-slate-700 bg-slate-950/60 text-amber-200 hover:border-amber-400/70'
+                          : 'cursor-not-allowed border-slate-800 bg-slate-950/40 text-slate-500'
+                  }`}
+                >
+                  <span
+                    aria-hidden="true"
+                    className="h-5 w-5 shrink-0 rounded-full border border-white/30"
+                    style={{ backgroundColor: finish.swatch }}
+                  />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-bold">
+                      {finish.name}
+                    </span>
+                    <span className="block font-sans text-[10px] tabular-nums opacity-85">
+                      {equipped
+                        ? 'Nasazeno'
+                        : unlocked
+                          ? 'Použít'
+                          : `${finish.cost} Kč`}
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {stats.races > 0 && (
+          <p className="mt-3 rounded-xl border border-slate-700/60 bg-slate-950/40 px-3 py-2 text-center font-sans text-xs font-semibold text-slate-300 tabular-nums">
+            Kariéra: Závodů {stats.races} · Výher {stats.wins} · Pohárů{' '}
+            {stats.cupsWon}
+          </p>
+        )}
 
         {bots.length > 0 && (
           <div className="mt-4 rounded-xl border border-slate-700/70 bg-slate-950/40 p-3">

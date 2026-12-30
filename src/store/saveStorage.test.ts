@@ -31,6 +31,10 @@ const SAVE: SaveData = {
     'bot-4': { money: 5, upgrades: { sturdy: 1, spring: 1, wheels: 0 } },
     'bot-5': { money: 0, upgrades: { sturdy: 0, spring: 2, wheels: 0 } },
   },
+  paint: 'gold',
+  p2Paint: 'mint',
+  unlockedPaints: ['classic', 'mint', 'gold'],
+  stats: { races: 12, wins: 5, cupsWon: 2 },
 };
 
 describe('saved game', () => {

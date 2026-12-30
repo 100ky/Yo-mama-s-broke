@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { LocalSession } from '../session/LocalSession';
 import type { SessionDriver } from '../session/SessionDriver';
+import { DEFAULT_PAINT, type PaintFinishId } from '../sim/cosmetics';
 import type { RacerDefinition, ToyKind } from '../sim/racers';
 import { createTrack, type Track, type TrackDefinition } from '../sim/track';
 import {
@@ -37,6 +38,7 @@ export class Stage {
   /** One toy for every car, in the order of snapshot.cars. */
   private readonly rigs: CarVisualRig[] = [];
   private racerUpgrades: readonly UpgradeLevels[];
+  private racerPaints: readonly PaintFinishId[];
   private readonly room: Room;
   private readonly trackBuilder: TrackBuilder;
   private readonly things: RoadThings;
@@ -59,10 +61,12 @@ export class Stage {
     externalSession?: SessionDriver,
     localPlayerIds?: readonly string[],
     showNames = false,
+    racerPaints: readonly PaintFinishId[] = racers.map(() => DEFAULT_PAINT),
   ) {
     this.definition = definition;
     this.track = createTrack(definition);
     this.racerUpgrades = racerUpgrades;
+    this.racerPaints = racerPaints;
     const builds = racerUpgrades.map(buildFromUpgrades);
     // The simulation is deterministic, so chance has to come from outside of it
     const seed = Math.floor(Math.random() * 2 ** 32);
@@ -140,17 +144,30 @@ export class Stage {
   lineUp(
     racers: readonly RacerDefinition[],
     racerUpgrades?: readonly UpgradeLevels[],
+    racerPaints?: readonly PaintFinishId[],
   ): void {
     if (racerUpgrades !== undefined) {
       this.racerUpgrades = racerUpgrades;
       this.session.setBuilds?.(racerUpgrades.map(buildFromUpgrades));
+    }
+    if (racerPaints !== undefined) {
+      this.racerPaints = racerPaints;
     }
     racers.forEach(({ toy }, i) => {
       const rig = this.toys.get(toy);
       if (rig) {
         this.rigs[i] = rig;
         rig.applyUpgrades(this.racerUpgrades[i] ?? DEFAULT_UPGRADES);
+        rig.applyPaint(this.racerPaints[i] ?? DEFAULT_PAINT);
       }
+    });
+  }
+
+  /** Applies updated paint finishes without rebuilding the room or track. */
+  updatePaints(racerPaints: readonly PaintFinishId[]): void {
+    this.racerPaints = racerPaints;
+    this.rigs.forEach((rig, i) => {
+      rig.applyPaint(racerPaints[i] ?? DEFAULT_PAINT);
     });
   }
 
