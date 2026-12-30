@@ -116,7 +116,8 @@ export class SceneryBatch {
 
   /**
    * Copies any Three.js geometry into the batch and disposes the original.
-   * Only batches with a texture need to keep the UVs.
+   * Only batches with a texture need to keep the UVs. Colours of its own vertices
+   * are multiplied by the given one.
    */
   addGeometry(
     geometry: THREE.BufferGeometry,
@@ -126,12 +127,17 @@ export class SceneryBatch {
     const position = geometry.getAttribute('position');
     const normal = geometry.getAttribute('normal');
     const uv = geometry.getAttribute('uv');
+    const tint = geometry.getAttribute('color');
     const index = geometry.getIndex();
     const first = this.positions.length / 3;
     for (let i = 0; i < position.count; i += 1) {
       this.positions.push(position.getX(i), position.getY(i), position.getZ(i));
       this.normals.push(normal.getX(i), normal.getY(i), normal.getZ(i));
-      this.colors.push(color.r, color.g, color.b);
+      this.colors.push(
+        color.r * (tint ? tint.getX(i) : 1),
+        color.g * (tint ? tint.getY(i) : 1),
+        color.b * (tint ? tint.getZ(i) : 1),
+      );
       this.uvs.push(keepUvs ? uv.getX(i) : 0, keepUvs ? uv.getY(i) : 0);
     }
     const indexCount = index ? index.count : position.count;

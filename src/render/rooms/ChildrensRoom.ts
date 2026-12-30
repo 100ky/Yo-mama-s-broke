@@ -728,6 +728,17 @@ export class ChildrensRoom extends Room {
     this.bathFoam.followCars(cars);
   }
 
+  /** It is dim in the fort of blankets. */
+  override getDarkness({ x, z }: THREE.Vector3): number {
+    const { smoothstep } = THREE.MathUtils;
+    return (
+      smoothstep(x, -104, -96) *
+      (1 - smoothstep(x, -66, -58)) *
+      smoothstep(z, 79, 85) *
+      (1 - smoothstep(z, 99, 105))
+    );
+  }
+
   /**
    * The fish swim and the ducks float. Under the water everything is in a blue-green
    * haze, in the bathroom in steam.
@@ -769,13 +780,7 @@ export class ChildrensRoom extends Room {
     }
 
     if (lighting) {
-      const inFortX =
-        THREE.MathUtils.smoothstep(camera.x, -104, -96) *
-        (1 - THREE.MathUtils.smoothstep(camera.x, -66, -58));
-      const inFortZ =
-        THREE.MathUtils.smoothstep(camera.z, 79, 85) *
-        (1 - THREE.MathUtils.smoothstep(camera.z, 99, 105));
-      const inFort = inFortX * inFortZ;
+      const inFort = this.getDarkness(camera);
       if (inFort > 0.001) {
         lighting.hemi.intensity = THREE.MathUtils.lerp(
           lighting.baseHemiIntensity,

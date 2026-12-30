@@ -736,6 +736,10 @@ export class LivingRoom extends Room {
     );
   }
 
+  override getDarkness(place: THREE.Vector3): number {
+    return getDarkness(place);
+  }
+
   /** It gets dark under the bed; the rest of the flat stays as it is. */
   override animate(
     dt: number,
@@ -745,7 +749,7 @@ export class LivingRoom extends Room {
     lighting?: RoomLighting,
   ): void {
     this.bedLife.animate(dt, camera);
-    const dark = getDarkness(camera);
+    const dark = this.getDarkness(camera);
     if (dark === 0) return;
     const { lerp } = THREE.MathUtils;
     const wayOut = getWayOut(camera);

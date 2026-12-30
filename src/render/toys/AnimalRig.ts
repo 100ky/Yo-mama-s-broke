@@ -39,6 +39,8 @@ export abstract class AnimalRig extends CarVisualRig {
   readonly key = null;
   readonly starterKind = 'pet' as const;
   readonly starter = new THREE.Object3D();
+  /** Nobody screws exhausts and bumpers to an animal. */
+  protected override readonly upgradeAnchors = null;
   private plaster: THREE.BufferGeometry | null = null;
   private readonly wounds: { part: THREE.Mesh; plaster: THREE.Mesh }[] = [];
   private readonly gait: Gait = {
@@ -84,6 +86,7 @@ export abstract class AnimalRig extends CarVisualRig {
     y: number,
     z: number,
     radius: number,
+    rim = EYE_RIM,
   ): void {
     for (const side of [-1, 1]) {
       batch.addGeometry(
@@ -92,7 +95,7 @@ export abstract class AnimalRig extends CarVisualRig {
           y,
           z,
         ),
-        EYE_RIM,
+        rim,
       );
       batch.addGeometry(
         ball(radius * 0.8, radius, radius, 12).translate(side * x, y, z),

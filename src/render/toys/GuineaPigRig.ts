@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { AnimalRig, type Gait } from './AnimalRig';
 import { ball } from './shapes';
-import type { UpgradeAnchors } from './upgradeVisuals';
 
 const GINGER = new THREE.Color(0xcf7a35);
 const WHITE = new THREE.Color(0xf8f0e2);
@@ -16,21 +15,6 @@ const PATTER = 2.2;
 /** Live guinea pig: a furry loaf on very short legs. */
 export class GuineaPigRig extends AnimalRig {
   readonly gripHeight = 1.15;
-  protected override readonly upgradeAnchors: UpgradeAnchors = {
-    sideX: 0.6,
-    sideY: 0.52,
-    sideHalfZ: 0.66,
-    frontZ: -1.44,
-    frontY: 0.32,
-    wingZ: 0.94,
-    wingY: 0.98,
-    wingWidth: 1.1,
-    exhaustZ: 1.08,
-    exhaustY: 0.5,
-    exhaustX: 0.32,
-    crownY: 1.16,
-    crownZ: -0.86,
-  };
   private readonly body: THREE.Mesh;
   private readonly head: THREE.Mesh;
   private readonly leftEar: THREE.Mesh;

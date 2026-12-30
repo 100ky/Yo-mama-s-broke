@@ -27,6 +27,13 @@ describe.each(['rabbit', 'guinea-pig'] as const)('live %s', (toy) => {
     rig.dispose();
   });
 
+  it('stays an animal even with all the upgrades', () => {
+    const rig = createToyRig(toy);
+    rig.applyUpgrades({ sturdy: 4, spring: 4, wheels: 4 });
+    expect(rig.root.getObjectByName('upgrades_kit')).toBeUndefined();
+    rig.dispose();
+  });
+
   it('wears a plaster only where it has lost something', () => {
     const rig = createToyRig(toy);
     const countPlasters = (damageMask: number) => {

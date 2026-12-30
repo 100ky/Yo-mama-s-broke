@@ -148,6 +148,11 @@ export abstract class Room {
     return new THREE.MeshLambertMaterial({ map: this.own(texture) });
   }
 
+  /** How dark it is at a place on the track, from 0 to 1. Toys turn their lamps on. */
+  getDarkness(_place: THREE.Vector3): number {
+    return 0;
+  }
+
   /** For rooms where something happens when a car gets there. */
   followCars(_cars: readonly CarSnapshot[]): void {}
 

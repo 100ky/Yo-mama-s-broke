@@ -50,7 +50,9 @@ export abstract class CarVisualRig {
   windUp = 0;
   /** Leans in bends; wheels belong directly to the root. */
   protected readonly bodyTilt = new THREE.Group();
-  protected readonly upgradeAnchors: UpgradeAnchors = DEFAULT_UPGRADE_ANCHORS;
+  /** Places for the upgrades, or null when they are not to be seen. */
+  protected readonly upgradeAnchors: UpgradeAnchors | null =
+    DEFAULT_UPGRADE_ANCHORS;
   private readonly detachableParts: THREE.Mesh[] = [];
   private readonly casters: THREE.Mesh[] = [];
   private upgradeMesh: THREE.Mesh | null = null;
@@ -59,6 +61,8 @@ export abstract class CarVisualRig {
   private readonly debrisVelocity: Vec3 = { x: 0, y: 0, z: 0 };
   private readonly material: THREE.MeshStandardMaterial;
   private lights: THREE.Mesh | null = null;
+  /** 0 when the lamps are off, 1 when they shine fully. */
+  private glow = 0;
   private readonly lightMaterial = new THREE.MeshBasicMaterial({
     vertexColors: true,
     transparent: true,
@@ -104,6 +108,7 @@ export abstract class CarVisualRig {
       this.upgradeMesh.geometry.dispose();
       this.upgradeMesh = null;
     }
+    if (!this.upgradeAnchors) return;
     const geometry = buildUpgradeVisualGeometry(levels, this.upgradeAnchors);
     if (!geometry) return;
     const mesh = new THREE.Mesh(geometry, this.material);
@@ -159,6 +164,7 @@ export abstract class CarVisualRig {
     const lights = new THREE.Mesh(geometry, this.lightMaterial);
     lights.name = 'lights';
     lights.renderOrder = 1;
+    lights.visible = false;
     parent.add(lights);
     this.lights = lights;
   }
@@ -215,8 +221,6 @@ export abstract class CarVisualRig {
       this.lastDamageMask = curr.damageMask;
     }
 
-    // They only shine on their own wheels, not in somebody's hand
-    if (this.lights) this.lights.visible = !curr.isHeld;
     const driven = prev.progress + (curr.progress - prev.progress) * alpha;
     this.run(driven, curr, dt);
   }
@@ -230,13 +234,19 @@ export abstract class CarVisualRig {
     dt = 1 / 60,
   ): void {
     this.resetDamage();
-    if (this.lights) this.lights.visible = true;
+    this.shine(0);
     this.root.position.copy(position);
     this.yaw = yaw;
     this.up.set(0, 1, 0);
     this.turnRoot();
     this.bodyTilt.rotation.z = 0;
     this.run(driven, car, dt);
+  }
+
+  /** Lamps come on as it gets dark around the toy; 0 is daylight, 1 darkness. */
+  shine(darkness: number): void {
+    this.glow = THREE.MathUtils.smoothstep(darkness, 0.2, 0.7);
+    if (this.lights) this.lights.visible = this.glow > 0;
   }
 
   private turnRoot(): void {
@@ -271,7 +281,7 @@ export abstract class CarVisualRig {
       1,
       THREE.MathUtils.smoothstep(distance, GHOST_DISTANCE, SOLID_DISTANCE),
     );
-    this.lightMaterial.opacity = this.material.opacity;
+    this.lightMaterial.opacity = this.material.opacity * this.glow;
   }
 
   dispose(): void {

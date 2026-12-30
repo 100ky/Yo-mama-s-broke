@@ -180,13 +180,11 @@ export class Stage {
     this.pickupsView.sync(curr, dt);
     this.things.sync(prev, curr, alpha, dt);
     for (let i = 0; i < this.rigs.length; i += 1) {
-      this.rigs[i].syncFromSnapshot(
-        prev.cars[i],
-        curr.cars[i],
-        alpha,
-        dt,
-        this.debris,
-      );
+      const rig = this.rigs[i];
+      rig.syncFromSnapshot(prev.cars[i], curr.cars[i], alpha, dt, this.debris);
+      // They only shine on their own wheels, not in somebody's hand
+      const { isHeld } = curr.cars[i];
+      rig.shine(isHeld ? 0 : this.room.getDarkness(rig.root.position));
     }
     this.debris.update(dt);
     this.overheadBadges.sync(curr, this.rigs, dt);

@@ -169,6 +169,20 @@ describe('atmosphere of a room', () => {
     room.dispose();
   });
 
+  it.each(TRACKS)('has a dark place for the lamps on $name', (definition) => {
+    const { track, room } = openRoom(definition);
+    const place = new THREE.Vector3();
+    const darkness = track.samples.map((sample) =>
+      room.getDarkness(place.copy(sample)),
+    );
+    expect(darkness[0]).toBe(0);
+    expect(Math.max(...darkness)).toBeGreaterThan(0.9);
+    // Most of the lap is in the light
+    const isDark = darkness.filter((dark) => dark > 0.2).length;
+    expect(isDark / darkness.length).toBeLessThan(0.45);
+    room.dispose();
+  });
+
   it.each(TRACKS)('never changes at once on $name', (definition) => {
     const { track, room, lookFrom } = openRoom(definition);
     const { samples, spacing, length } = track;

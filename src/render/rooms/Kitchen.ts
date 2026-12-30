@@ -777,6 +777,11 @@ export class Kitchen extends Room {
     place(batch, dresser, -11, FLOOR_Y, SOUTH, Math.PI);
   }
 
+  /** The pantry is dark, the kitchen is not. */
+  override getDarkness({ x }: THREE.Vector3): number {
+    return THREE.MathUtils.smoothstep(x, 114, 126);
+  }
+
   override animate(
     dt: number,
     camera: THREE.Vector3,
@@ -793,7 +798,7 @@ export class Kitchen extends Room {
     }
     this.bulbMaterial.color.lerpColors(BULB_OFF, BULB_ON, flicker);
 
-    const inPantry = THREE.MathUtils.smoothstep(camera.x, 114, 126);
+    const inPantry = this.getDarkness(camera);
     if (inPantry > 0.001) {
       this.scratchColor.lerpColors(PANTRY_FOG_DARK, PANTRY_FOG_LIT, flicker);
       haze.color.lerpColors(clearHaze.color, this.scratchColor, inPantry);

@@ -18,4 +18,15 @@ describe('lights of the toys', () => {
       rig.dispose();
     },
   );
+
+  it('come on in the dark only', () => {
+    const rig = createToyRig('tin-car');
+    const lights = rig.root.getObjectByName('lights') as THREE.Mesh;
+    expect(lights.visible).toBe(false);
+    rig.shine(1);
+    expect(lights.visible).toBe(true);
+    rig.shine(0);
+    expect(lights.visible).toBe(false);
+    rig.dispose();
+  });
 });
