@@ -213,6 +213,32 @@ describe('BotController', () => {
   });
 });
 
+describe('BotController in tight bends', () => {
+  it.each(TRACKS)('slows down after a boost on $name', async (definition) => {
+    const onTrack = createTrack({ ...definition, laps: 1 });
+    for (const pace of [20.5, 24.5]) {
+      const bot = new BotController(onTrack, { pace, lane: 0 }, 5, 0, []);
+      let hardest = 0;
+      let boosts = 0;
+      const { cars } = await race(
+        [
+          (snapshot) => {
+            const [{ impact, progress, isBoosting }] = snapshot.cars;
+            if (progress > 0) hardest = Math.max(hardest, impact);
+            if (isBoosting) boosts += 1;
+            return bot.drive(snapshot);
+          },
+        ],
+        ({ cars: [car] }) => car.lapTimesMs.length === 1,
+        onTrack,
+      );
+      expect(cars[0].lapTimesMs).toHaveLength(1);
+      expect(boosts).toBeGreaterThan(0);
+      expect(hardest).toBeLessThan(3);
+    }
+  });
+});
+
 describe('BotController around obstacles', () => {
   const withChicanes = (definition: TrackDefinition, zones: number[]) =>
     createTrack({
@@ -283,6 +309,32 @@ describe('BotController around obstacles', () => {
       expect(result.timeMs - crashedAt).toBeLessThan(4000);
     },
   );
+
+  it('drives around a slipper where it is now, not where it was', async () => {
+    const onTrack = createTrack({ ...LIVING_ROOM_TRACK, laps: 1 });
+    const slipper = onTrack.obstacles.findIndex((o) => o.kind === 'slipper');
+    const { distance } = onTrack.obstacles[slipper];
+    /** On which side the bot goes by if it believes that the slipper is there. */
+    const pass = async (lateral: number) => {
+      const bot = new BotController(onTrack, { pace: 22, lane: 0 }, 5, 0, []);
+      const { cars } = await race(
+        [
+          (snapshot) =>
+            bot.drive({
+              ...snapshot,
+              movables: snapshot.movables.map((movable) =>
+                movable.index === slipper ? { ...movable, lateral } : movable,
+              ),
+            }),
+        ],
+        ({ cars: [car] }) => car.progress > distance - 5,
+        onTrack,
+      );
+      return cars[0].lateral;
+    };
+    expect(await pass(-1.5)).toBeGreaterThan(1);
+    expect(await pass(1.5)).toBeLessThan(-1);
+  });
 
   it('still drives around them after the finish', async () => {
     const onTrack = createTrack({ ...AQUARIUM_TRACK, laps: 1 });

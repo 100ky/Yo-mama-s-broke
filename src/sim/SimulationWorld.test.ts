@@ -90,6 +90,122 @@ describe('createPrng', () => {
   });
 });
 
+describe('slippers on the road', () => {
+  const isSlipper = ({ kind }: { kind?: string }) => kind === 'slipper';
+  const slippers = LIVING_ROOM_TRACK.obstacles?.filter(isSlipper) ?? [];
+
+  /** Puts a slipper in front of the car on the first straight. */
+  async function withSlipperAhead(
+    run: (world: SimulationWorld) => void,
+    aside = 0,
+  ): Promise<void> {
+    let z = 0;
+    await withWorld((world) => {
+      ({ z } = skipCountdown(world).cars[0].position);
+    });
+    const obstacles = [{ ...slippers[0], x: -22, z: z + aside }];
+    const onTrack = createTrack({ ...LIVING_ROOM_TRACK, obstacles });
+    await withWorld(run, ['solo'], onTrack);
+  }
+
+  const getShift = (
+    { movables: [from] }: WorldSnapshot,
+    { movables: [to] }: WorldSnapshot,
+  ) =>
+    Math.hypot(
+      to.position.x - from.position.x,
+      to.position.z - from.position.z,
+    );
+
+  it('are the only obstacles there that give way', async () => {
+    expect(slippers).toHaveLength(2);
+    await withWorld((world) => {
+      const { movables } = world.getSnapshot();
+      expect(movables.map(({ index }) => track.obstacles[index].kind)).toEqual([
+        'slipper',
+        'slipper',
+      ]);
+    });
+  });
+
+  it('stop a car that hits them and move only a little', async () => {
+    await withSlipperAhead((world) => {
+      const start = skipCountdown(world);
+      let latest = start;
+      let before = 0;
+      while (latest.cars[0].impact < 10 && latest.race.timeMs < 5000) {
+        before = latest.cars[0].speed;
+        latest = world.step([FULL_THROTTLE]);
+      }
+      expect(before).toBeGreaterThan(20);
+      expect(latest.cars[0].speed).toBeLessThan(before * 0.3);
+
+      for (let i = 0; i < 60; i += 1) latest = world.step([IDLE]);
+      expect(getShift(start, latest)).toBeGreaterThan(0.2);
+      expect(getShift(start, latest)).toBeLessThan(1);
+      // It has stopped for good
+      expect(world.step([IDLE]).movables).toEqual(latest.movables);
+    });
+  });
+
+  it('hardly give way to a car that only leans on them', async () => {
+    await withSlipperAhead((world) => {
+      let latest = skipCountdown(world);
+      while (latest.cars[0].impact < 10 && latest.race.timeMs < 5000) {
+        latest = world.step([FULL_THROTTLE]);
+      }
+      for (let i = 0; i < 60; i += 1) latest = world.step([IDLE]);
+      const hit = latest;
+      for (let i = 0; i < 120; i += 1) latest = world.step([FULL_THROTTLE]);
+      expect(getShift(hit, latest)).toBeLessThan(0.3);
+    });
+  });
+
+  it('turn when a car hits their corner', async () => {
+    await withSlipperAhead((world) => {
+      const start = skipCountdown(world);
+      let latest = start;
+      for (let i = 0; i < 240; i += 1) latest = world.step([FULL_THROTTLE]);
+      const turn = latest.movables[0].yaw - start.movables[0].yaw;
+      expect(Math.abs(turn)).toBeGreaterThan(0.05);
+      expect(Math.abs(turn)).toBeLessThan(0.6);
+    }, 1.2);
+  });
+
+  it.each([-1.2, 0, 0.6])(
+    'stay on the road and leave room for a car after many hits %d m aside',
+    async (aside) => {
+      await withSlipperAhead((world) => {
+        let latest = skipCountdown(world);
+        let hits = 0;
+        // Every hit is followed by a run-up for the next one
+        for (let i = 0; i < 60 * 25; i += 1) {
+          if (latest.cars[0].impact > 8) hits += 1;
+          const throttle = i % 180 < 105 ? 1 : -1;
+          latest = world.step([{ throttle, steer: 0, drift: false }]);
+          const [{ lateral, halfWidth }] = latest.movables;
+          const outer = Math.abs(lateral) + halfWidth;
+          expect(outer).toBeLessThan(track.roadHalfWidth + 0.01);
+          const room = track.roadHalfWidth + Math.abs(lateral) - halfWidth;
+          expect(room).toBeGreaterThan(2.4);
+        }
+        expect(hits).toBeGreaterThan(3);
+      }, aside);
+    },
+  );
+
+  it('are back in place in the next race', async () => {
+    let world = await SimulationWorld.create(track, ['solo']);
+    try {
+      const { movables } = world.getSnapshot();
+      world = world.restart();
+      expect(world.getSnapshot().movables).toEqual(movables);
+    } finally {
+      world.dispose();
+    }
+  });
+});
+
 describe('SimulationWorld', () => {
   it('holds the car on the grid until GO', async () => {
     await withWorld((world) => {
@@ -250,6 +366,22 @@ describe('SimulationWorld', () => {
       ['solo'],
       createTrack({ ...LIVING_ROOM_TRACK, obstacles }),
     );
+  });
+
+  it('ends a boost as soon as the driver brakes', async () => {
+    await withWorld((world) => {
+      let [car] = skipCountdown(world).cars;
+      for (let i = 0; i < 60 * 18 && !car.isBoosting; i += 1) {
+        [car] = world.step([autopilot(car)]).cars;
+      }
+      expect(car.isBoosting).toBe(true);
+      const { speed } = car;
+      for (let i = 0; i < 15; i += 1) {
+        [car] = world.step([{ ...autopilot(car), throttle: -1 }]).cars;
+      }
+      expect(car.isBoosting).toBe(false);
+      expect(car.speed).toBeLessThan(speed - 5);
+    });
   });
 
   it('boost pads push cars well above normal max speed', async () => {

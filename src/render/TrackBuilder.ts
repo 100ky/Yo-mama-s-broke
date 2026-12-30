@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { createPrng } from '../sim/prng';
 import { offsetFromCentre, type Track, type TrackSample } from '../sim/track';
-import type { Vec3 } from '../sim/types';
+import type { Vec3, WorldSnapshot } from '../sim/types';
 import {
   addParts,
   createAlarmClock,
@@ -84,6 +84,8 @@ export class TrackBuilder {
   private readonly ownedGeometries: THREE.BufferGeometry[] = [];
   private readonly ownedMaterials: THREE.Material[] = [];
   private readonly ownedTextures: THREE.Texture[] = [];
+  /** Obstacles that cars can shove, in the order of snapshot.movables. */
+  private readonly movables: THREE.Mesh[] = [];
 
   constructor(track: Track) {
     this.root.name = 'track_root';
@@ -115,7 +117,7 @@ export class TrackBuilder {
     this.addBarriers(blocks);
     this.addStartGate(blocks);
     this.addCheckpointPosts(blocks);
-    const hasGlass = this.addObstacles(blocks, glass);
+    const hasGlass = this.addObstacles(blocks, glass, paintMat);
     for (const tile of blocks.buildTiles(SCENERY_TILE)) {
       this.addMesh('track_blocks', tile, paintMat).castShadow = true;
     }
@@ -560,7 +562,11 @@ export class TrackBuilder {
   }
 
   /** Physical track obstacles: wooden blocks, pickle/jam jars, flour sacks, crates, etc. */
-  private addObstacles(batch: SceneryBatch, glass: SceneryBatch): boolean {
+  private addObstacles(
+    blocks: SceneryBatch,
+    glass: SceneryBatch,
+    paintMat: THREE.Material,
+  ): boolean {
     const { samples, spacing, obstacles } = this.track;
     const BRINE = new THREE.Color(0xc8cf7e);
     const PICKLE_DARK = new THREE.Color(0x4c7c2c);
@@ -584,8 +590,12 @@ export class TrackBuilder {
     for (const obs of obstacles) {
       const sample =
         samples[Math.floor(obs.distance / spacing) % samples.length];
-      const yaw = Math.atan2(-sample.dirX, -sample.dirZ);
-      const base = place(sample, obs.lateral, 0);
+      const isMovable = obs.mass !== undefined;
+      const batch = isMovable ? new SceneryBatch() : blocks;
+      const yaw = isMovable ? 0 : Math.atan2(-sample.dirX, -sample.dirZ);
+      const base = isMovable
+        ? { x: 0, y: 0, z: 0 }
+        : place(sample, obs.lateral, 0);
       const kind = obs.kind ?? 'block';
       const addPart = (
         target: SceneryBatch,
@@ -965,8 +975,41 @@ export class TrackBuilder {
           CREAM,
         );
       }
+
+      if (isMovable) {
+        const mesh = this.addMesh('track_movable', batch.build(), paintMat);
+        mesh.castShadow = true;
+        const { x, y, z } = place(sample, obs.lateral, 0);
+        mesh.matrix
+          .makeRotationY(Math.atan2(-sample.dirX, -sample.dirZ))
+          .setPosition(x, y, z);
+        mesh.matrixWorldNeedsUpdate = true;
+        this.movables.push(mesh);
+      }
     }
     return hasGlass;
+  }
+
+  /** Moves what cars have shoved to where it was between two ticks. */
+  sync(prev: WorldSnapshot, curr: WorldSnapshot, alpha: number): void {
+    for (let i = 0; i < this.movables.length; i += 1) {
+      const from = prev.movables[i];
+      const to = curr.movables[i];
+      if (!from || !to) continue;
+      const { matrix } = this.movables[i];
+      const turn = to.yaw - from.yaw;
+      const { x, y, z } = from.position;
+      matrix
+        .makeRotationY(
+          from.yaw + Math.atan2(Math.sin(turn), Math.cos(turn)) * alpha,
+        )
+        .setPosition(
+          x + (to.position.x - x) * alpha,
+          y + (to.position.y - y) * alpha,
+          z + (to.position.z - z) * alpha,
+        );
+      this.movables[i].matrixWorldNeedsUpdate = true;
+    }
   }
 
   dispose(): void {

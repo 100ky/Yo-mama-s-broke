@@ -21,7 +21,10 @@ export class RoomCuller {
     readonly box: THREE.Box3;
   }[] = [];
 
-  /** Takes over the visibility of all meshes in `roots` that stay where they are. */
+  /**
+   * Takes over the visibility of all meshes in `roots` that stay where they are,
+   * or at least in the same room.
+   */
   constructor(
     partitions: readonly Partition[],
     roots: readonly THREE.Object3D[],

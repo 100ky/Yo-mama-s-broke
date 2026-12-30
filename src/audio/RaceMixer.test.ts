@@ -41,6 +41,7 @@ function race(
     })),
     pickups: [],
     hazards: [],
+    movables: [],
   };
 }
 

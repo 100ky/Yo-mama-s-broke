@@ -157,7 +157,9 @@ export class Stage {
     this.pickupsView.root.visible = !isPortrait;
     this.overheadBadges.root.visible = false;
     if (!isPortrait) {
-      this.pickupsView.sync(this.session.getCurrentSnapshot(), dt);
+      const snapshot = this.session.getCurrentSnapshot();
+      this.pickupsView.sync(snapshot, dt);
+      this.trackBuilder.sync(snapshot, snapshot, 1);
     }
     this.children.root.visible = isPortrait;
     if (isPortrait) this.children.present(cars[slot], dt, slot);
@@ -172,6 +174,7 @@ export class Stage {
     const curr = this.session.getCurrentSnapshot();
     this.pickupsView.root.visible = true;
     this.pickupsView.sync(curr, dt);
+    this.trackBuilder.sync(prev, curr, alpha);
     for (let i = 0; i < this.rigs.length; i += 1) {
       this.rigs[i].syncFromSnapshot(
         prev.cars[i],

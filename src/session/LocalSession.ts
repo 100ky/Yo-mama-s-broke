@@ -12,6 +12,7 @@ const EMPTY_SNAPSHOT: WorldSnapshot = {
   cars: [],
   pickups: [],
   hazards: [],
+  movables: [],
 };
 
 /** Drives a human player's car after the finish. */

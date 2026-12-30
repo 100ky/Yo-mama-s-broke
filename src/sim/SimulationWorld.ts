@@ -4,6 +4,8 @@ import { createPrng, type Prng } from './prng';
 import {
   buildRoadMesh,
   buildWallMeshes,
+  locateObstacles,
+  locateOnTrack,
   offsetFromCentre,
   type Track,
   type TrackSample,
@@ -18,6 +20,7 @@ import {
   type HazardKind,
   type HazardSnapshot,
   type ItemKind,
+  type MovableSnapshot,
   type PickupKind,
   type PickupSnapshot,
   PLACING_TICKS,
@@ -76,7 +79,10 @@ const CAR_LENGTH = 2 * (BUMPER_HALF_LENGTH + BUMPER_RADIUS);
 const IS_TRACK = 1;
 const IS_CAR = 2;
 const IS_BUMPER = 4;
+const IS_OBSTACLE = 8;
 const TRACK_GROUPS = (IS_TRACK << 16) | IS_CAR;
+/** Obstacles that cars shove also bump into the other ones, but not into the road. */
+const OBSTACLE_GROUPS = ((IS_TRACK | IS_OBSTACLE) << 16) | IS_CAR | IS_OBSTACLE;
 const CAR_GROUPS = (IS_CAR << 16) | IS_TRACK;
 const BUMPER_GROUPS = (IS_BUMPER << 16) | IS_BUMPER;
 
@@ -126,6 +132,13 @@ const FLIGHT_LEAN_FOLLOW = 0.07;
 /** A flying car points its nose along its path up to this angle [rad]. */
 const MAX_FLIGHT_PITCH = 0.7;
 
+/**
+ * How fast a shoved obstacle slows down [m/s², rad/s²]. A hit moves it a bit, a car
+ * that only leans on it does not.
+ */
+const SCRAPE_DECELERATION = 7;
+const SCRAPE_SPIN_DECELERATION = 5;
+
 /** Way of a hand that holds a car. */
 interface Carry {
   from: Vec3;
@@ -158,6 +171,15 @@ interface HazardEntity {
   yaw: number;
   lifeTicks: number;
   safeTicks: number;
+}
+
+/** Obstacle with a mass. */
+interface MovableEntity {
+  body: RAPIER.RigidBody;
+  halfWidth: number;
+  halfDepth: number;
+  /** Replaced with every move, so that older snapshots keep the old one. */
+  place: MovableSnapshot;
 }
 
 interface CarEntity {
@@ -231,6 +253,7 @@ export class SimulationWorld {
   private readonly cars: readonly CarEntity[];
   private readonly pickups: PickupEntity[];
   private readonly hazards: HazardEntity[] = [];
+  private readonly movables: MovableEntity[] = [];
   private nextHazardId = 1;
   private readonly groundRay: RAPIER.Ray;
   private readonly bumperTurn = { x: 0, y: 0, z: 0, w: 1 };
@@ -317,22 +340,99 @@ export class SimulationWorld {
       this.world.createCollider(desc, body);
     }
 
-    // Physical toy-block obstacles added by Make Way mods
-    for (const obs of this.track.obstacles) {
+    this.track.obstacles.forEach((obs, index) => {
+      const { halfWidth, halfDepth, height, mass } = obs;
       const sample = this.sampleAtDistance(obs.distance);
-      const pt = offsetFromCentre(sample, obs.lateral);
+      const position = offsetFromCentre(sample, obs.lateral);
       const yaw = getYaw(sample);
-      const desc = RAPIER.ColliderDesc.cuboid(
-        obs.halfWidth,
-        obs.height / 2,
-        obs.halfDepth,
-      )
-        .setTranslation(pt.x, pt.y + obs.height / 2, pt.z)
-        .setRotation({ x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) })
-        .setCollisionGroups(TRACK_GROUPS)
+      const turn = { x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) };
+      const desc = RAPIER.ColliderDesc.cuboid(halfWidth, height / 2, halfDepth)
+        .setCollisionGroups(OBSTACLE_GROUPS)
         .setFriction(0.05)
         .setRestitution(0.3);
-      this.world.createCollider(desc, body);
+      if (mass === undefined) {
+        desc
+          .setTranslation(position.x, position.y + height / 2, position.z)
+          .setRotation(turn);
+        this.world.createCollider(desc, body);
+        return;
+      }
+
+      // It only slides over the road and turns on it
+      const movable = this.world.createRigidBody(
+        RAPIER.RigidBodyDesc.dynamic()
+          .setTranslation(position.x, position.y, position.z)
+          .setRotation(turn)
+          .enabledTranslations(true, false, true)
+          .enabledRotations(false, true, false),
+      );
+      desc.setTranslation(0, height / 2, 0).setMass(mass);
+      this.world.createCollider(desc, movable);
+      const place = { ...obs, index, position, yaw };
+      const entity = { body: movable, halfWidth, halfDepth, place };
+      this.placeMovable(entity);
+      this.movables.push(entity);
+    });
+  }
+
+  /** Works out where an obstacle has got to and keeps it on the road. */
+  private placeMovable(movable: MovableEntity): void {
+    const { body, place } = movable;
+    const { x, z } = body.translation();
+    const turn = body.rotation();
+    const yaw = 2 * Math.atan2(turn.y, turn.w);
+    const { segment, distance, lateral, roadY } = locateOnTrack(
+      this.track,
+      x,
+      z,
+    );
+    const sample = this.track.samples[segment];
+    const askew = yaw - getYaw(sample);
+    const [cos, sin] = [Math.abs(Math.cos(askew)), Math.abs(Math.sin(askew))];
+    const halfWidth = movable.halfWidth * cos + movable.halfDepth * sin;
+    const halfDepth = movable.halfDepth * cos + movable.halfWidth * sin;
+
+    const limit = this.track.roadHalfWidth - halfWidth;
+    const inside = Math.max(-limit, Math.min(limit, lateral));
+    const position = {
+      x: x - sample.dirZ * (inside - lateral),
+      y: roadY,
+      z: z + sample.dirX * (inside - lateral),
+    };
+    body.setTranslation(position, false);
+    movable.place = {
+      index: place.index,
+      position,
+      yaw,
+      distance,
+      lateral: inside,
+      halfWidth,
+      halfDepth,
+    };
+  }
+
+  /** Obstacles that a car has hit scrape to a stop. */
+  private slowMovables(): void {
+    for (const movable of this.movables) {
+      const { body } = movable;
+      const velocity = body.linvel();
+      const spin = body.angvel().y;
+      const speed = Math.hypot(velocity.x, velocity.z);
+      if (speed === 0 && spin === 0) continue;
+      this.placeMovable(movable);
+      const keep =
+        speed === 0
+          ? 0
+          : Math.max(0, 1 - (SCRAPE_DECELERATION * FIXED_DT) / speed);
+      body.setLinvel(
+        { x: velocity.x * keep, y: 0, z: velocity.z * keep },
+        false,
+      );
+      const slower = Math.abs(spin) - SCRAPE_SPIN_DECELERATION * FIXED_DT;
+      body.setAngvel(
+        { x: 0, y: Math.sign(spin) * Math.max(0, slower), z: 0 },
+        false,
+      );
     }
   }
 
@@ -360,8 +460,9 @@ export class SimulationWorld {
     lateral: number,
     margin = 2.4,
   ): boolean {
-    const { length, obstacles } = this.track;
-    return obstacles.some((obs) => {
+    const { length } = this.track;
+    const places = this.movables.map(({ place }) => place);
+    return locateObstacles(this.track, places).some((obs) => {
       const diff = Math.abs(distance - obs.distance) % length;
       const along = Math.min(diff, length - diff);
       return (
@@ -531,6 +632,7 @@ export class SimulationWorld {
     const intended = preVels.map((vel) => addScaled(vel, GRAVITY, FIXED_DT));
     this.world.timestep = FIXED_DT;
     this.world.step();
+    this.slowMovables();
     this.tick += 1;
 
     this.cars.forEach((car, i) => {
@@ -1149,6 +1251,8 @@ export class SimulationWorld {
         FIXED_DT;
       forward = getForward(car.yaw, car.normal);
 
+      // Whoever brakes does not want to go any faster
+      if (clampedThrottle < 0) car.boostTicks = 0;
       if (car.boostTicks > 0) {
         car.boostTicks -= 1;
         const boostMax = normalMax + BOOST_BONUS_SPEED;
@@ -1285,6 +1389,7 @@ export class SimulationWorld {
     const hazards: HazardSnapshot[] = this.hazards.map(
       ({ id, kind, position, yaw }) => ({ id, kind, position, yaw }),
     );
+    const movables = this.movables.map(({ place }) => place);
 
     return {
       tick: this.tick,
@@ -1296,6 +1401,7 @@ export class SimulationWorld {
       cars,
       pickups,
       hazards,
+      movables,
     };
   }
 

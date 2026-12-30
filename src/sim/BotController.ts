@@ -1,6 +1,8 @@
 import { createPrng, type Prng } from './prng';
 import {
+  locateObstacles,
   locateOnTrack,
+  type ObstaclePlace,
   offsetFromCentre,
   type Track,
   type TrackSample,
@@ -55,6 +57,12 @@ const PASSING_ROOM = 2.3;
 const AGGRESSIVE_PASSING_ROOM = 1.7;
 /** Room between a passing car and the wall [m]. */
 const WALL_ROOM = 1.3;
+/** Bends that would need a car to turn faster than this end in the wall [rad/s]. */
+const MAX_BEND_TURN = 3.5;
+/** A bot looks out for them this far ahead [m] and slows down like this [m/s²]. */
+const BEND_OUTLOOK = 30;
+const BEND_BRAKING = 26;
+
 /** How fast a bot changes lanes [m per tick]. */
 const LANE_STEP = 0.07;
 
@@ -145,7 +153,7 @@ export class BotController {
   }
 
   /** Call once per tick. */
-  drive({ race, cars, pickups }: WorldSnapshot): CarInput {
+  drive({ race, cars, pickups, movables }: WorldSnapshot): CarInput {
     const car = cars[this.index];
     const isRollingBack = this.isRollingBack(car);
     if (race.countdownTicks > 0 || car.isHeld) {
@@ -201,7 +209,8 @@ export class BotController {
     const rammingTarget =
       this.ramTicks > 0 && this.ramTarget >= 0 ? cars[this.ramTarget] : null;
     // Dodge physical chicane-block obstacles ahead
-    const dodge = this.findAheadObstacle(car, lane, clumsiness);
+    const obstacles = locateObstacles(this.track, movables);
+    const dodge = this.findAheadObstacle(obstacles, car, lane, clumsiness);
     if (dodge) {
       this.clearRam();
       this.clearMistake();
@@ -287,6 +296,9 @@ export class BotController {
     } else if (this.mistake === 'bad-jump') {
       steer = clamp(steer + this.mistakeSide * 0.25, 1);
     }
+
+    // Boosts are the only thing that makes a car too fast for a bend
+    if (car.speed > this.getBendSpeed(car)) throttle = -1;
 
     if (this.rattleTicks > 0) {
       steer = clamp(steer + this.rattleSteer, 1);
@@ -612,6 +624,7 @@ export class BotController {
 
   /** Lane past the nearest obstacle in the way and how far ahead to aim at it. */
   private findAheadObstacle(
+    obstacles: readonly ObstaclePlace[],
     car: CarSnapshot,
     currentLane: number,
     clumsiness = 0,
@@ -620,7 +633,7 @@ export class BotController {
     let dodgeLane: number | null = null;
     let aimDistance = AIM_DISTANCE;
     const edge = this.track.roadHalfWidth - 1.35;
-    for (const obs of this.track.obstacles) {
+    for (const obs of obstacles) {
       const ahead = this.wrap(obs.distance - car.progress);
       if (ahead < 1 || ahead >= bestAhead) continue;
       const clearance = obs.halfWidth + 1.45;
@@ -658,6 +671,18 @@ export class BotController {
         Math.min(AIM_DISTANCE, aimDistance),
       ),
     };
+  }
+
+  /** Speed from which the car can still slow down in time for the bends ahead [m/s]. */
+  private getBendSpeed(car: CarSnapshot): number {
+    let limit = Number.POSITIVE_INFINITY;
+    for (let ahead = 0; ahead < BEND_OUTLOOK; ahead += this.track.spacing) {
+      const { curvature } = this.sampleAhead(car, ahead);
+      if (curvature === 0) continue;
+      const bend = MAX_BEND_TURN / Math.abs(curvature);
+      limit = Math.min(limit, Math.sqrt(bend ** 2 + 2 * BEND_BRAKING * ahead));
+    }
+    return limit;
   }
 
   private sampleAhead(car: CarSnapshot, distance: number): TrackSample {

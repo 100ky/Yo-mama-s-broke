@@ -1,4 +1,4 @@
-import type { Vec3 } from './types';
+import type { MovableSnapshot, Vec3 } from './types';
 
 /** Point of the centreline: the straights meeting here are joined by an arc. */
 export interface TrackCorner {
@@ -55,7 +55,15 @@ export interface TrackObstacle {
   readonly halfDepth: number;
   readonly height: number;
   readonly kind?: TrackObstacleKind;
+  /** Cars, which weigh 120, can shove it a little. Without a mass it stays put [kg]. */
+  readonly mass?: number;
 }
+
+/** What to steer around. */
+export type ObstaclePlace = Pick<
+  TrackObstacle,
+  'distance' | 'lateral' | 'halfWidth' | 'halfDepth'
+>;
 
 export interface TrackObstaclePlacement {
   readonly x: number;
@@ -64,6 +72,7 @@ export interface TrackObstaclePlacement {
   readonly halfDepth: number;
   readonly height: number;
   readonly kind: TrackObstacleKind;
+  readonly mass?: number;
 }
 
 export interface SlickZone {
@@ -734,6 +743,7 @@ export function createTrack(definition: TrackDefinition): Track {
         halfDepth: item.halfDepth,
         height: item.height,
         kind: item.kind,
+        mass: item.mass,
       });
     }
   }
@@ -795,6 +805,17 @@ export function createTrack(definition: TrackDefinition): Track {
     extraItemBoxDistances,
     modMarkers,
   };
+}
+
+/** All obstacles, those that cars have shoved where they are now. */
+export function locateObstacles(
+  { obstacles }: Track,
+  movables: readonly MovableSnapshot[],
+): readonly ObstaclePlace[] {
+  if (movables.length === 0) return obstacles;
+  return obstacles.map(
+    (obstacle, i) => movables.find(({ index }) => index === i) ?? obstacle,
+  );
 }
 
 /** Point `lateral` metres to the right of a centreline sample. */

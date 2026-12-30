@@ -40,7 +40,14 @@ describe('getStandings', () => {
     ];
     const race = { totalLaps: 2, countdownTicks: 0, timeMs: 39_600 };
     expect(
-      getStandings({ tick: 0, race, cars, pickups: [], hazards: [] }),
+      getStandings({
+        tick: 0,
+        race,
+        cars,
+        pickups: [],
+        hazards: [],
+        movables: [],
+      }),
     ).toEqual([
       { id: 'winner', totalMs: 39_500 },
       { id: 'second', totalMs: 39_501 },

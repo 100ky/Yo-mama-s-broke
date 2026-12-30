@@ -1,5 +1,8 @@
 import type { TrackDefinition } from './track';
 
+/** Heavy enough to stop a car and to move only a little [kg]. */
+const SLIPPER_MASS = 1500;
+
 /**
  * One lap around the floor of the flat: the living room, kitchen, hallway and the
  * bedroom, where the track turns around in the dark under the parents' bed.
@@ -48,6 +51,7 @@ export const LIVING_ROOM_TRACK: TrackDefinition = {
       halfDepth: 2.3,
       height: 2.2,
       kind: 'slipper',
+      mass: SLIPPER_MASS,
     },
     {
       x: 241.6,
@@ -64,6 +68,7 @@ export const LIVING_ROOM_TRACK: TrackDefinition = {
       halfDepth: 2.3,
       height: 2.2,
       kind: 'slipper',
+      mass: SLIPPER_MASS,
     },
     {
       x: 128.1,

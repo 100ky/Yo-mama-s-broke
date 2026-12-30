@@ -115,10 +115,26 @@ export interface RaceSnapshot {
   timeMs: number;
 }
 
+/** Where an obstacle that gives way to cars is now. */
+export interface MovableSnapshot {
+  /** Which of track.obstacles it is. */
+  index: number;
+  /** Middle of its bottom. */
+  position: Vec3;
+  yaw: number;
+  /** Place on the track, the same as that of an obstacle that stays put. */
+  distance: number;
+  lateral: number;
+  /** Half of the room that it takes across and along the road when turned [m]. */
+  halfWidth: number;
+  halfDepth: number;
+}
+
 export interface WorldSnapshot {
   tick: number;
   race: RaceSnapshot;
   cars: readonly CarSnapshot[];
   pickups: readonly PickupSnapshot[];
   hazards: readonly HazardSnapshot[];
+  movables: readonly MovableSnapshot[];
 }
