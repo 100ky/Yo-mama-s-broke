@@ -734,6 +734,26 @@ export class LivingRoom extends Room {
       glass,
       new THREE.MeshBasicMaterial({ vertexColors: true }),
     );
+
+    const beams = new SceneryBatch();
+    const beamTint = color(0xffe6b0);
+    for (const [x0, x1, dx] of [
+      [61, 74, -6],
+      [76, 89, -4],
+    ] as const) {
+      beams.addQuad(
+        [
+          { x: x0, y: 64, z: SOUTH - 0.8 },
+          { x: x1, y: 64, z: SOUTH - 0.8 },
+          { x: x1 + dx, y: 2, z: SOUTH - 46 },
+          { x: x0 + dx, y: 2, z: SOUTH - 46 },
+        ],
+        beamTint,
+        undefined,
+        [1, 1, 0, 0],
+      );
+    }
+    this.addSunbeams(beams);
   }
 
   override getDarkness(place: THREE.Vector3): number {

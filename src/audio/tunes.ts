@@ -118,6 +118,26 @@ const TUNES = {
     drum: [0],
     block: [2],
   },
+  /** Jaunty attic ragtime in C major, arranged for toy piano. */
+  ragtime: {
+    steps: 8,
+    stepSeconds: 0.135,
+    melody: `
+      d5 e5 g5 e5 c6 - a5 - | g5 e5 c5 d5 e5 - g5 -
+      a5 - g5 f5 e5 - d5 c5 | d5 e5 g5 a5 g5 - - -
+      d5 e5 g5 e5 c6 - a5 - | g5 e5 c5 d5 e5 - g5 -
+      f5 - a5 g5 f5 - d5 b4 | c5 - e5 g5 c6 - - -
+      e6 - d6 c6 a5 - g5 -  | e5 g5 a5 c6 g5 - - -
+      f5 a5 c6 a5 g5 - e5 - | d5 f5 a5 g5 d5 - - -
+      e6 - d6 c6 a5 - g5 -  | e5 g5 a5 c6 e6 - - -
+      d6 - c6 a5 g5 - b5 -  | c6 - g5 e5 c6 - - -`,
+    chords: [
+      ...(['C', 'C', 'F', 'G', 'C', 'C', 'G', 'C'] as const),
+      ...(['C', 'C', 'F', 'G', 'C', 'C', 'G', 'C'] as const),
+    ],
+    drum: [0, 4],
+    block: [2, 6],
+  },
 } satisfies Record<string, Tune>;
 
 export type TuneName = keyof typeof TUNES;
@@ -129,6 +149,7 @@ const TRACK_TUNES: Readonly<Record<string, TuneName>> = {
   snack: 'galop',
   aquarium: 'sailor',
   'living-room': 'mountainKing',
+  attic: 'ragtime',
 };
 
 /** What plays at the moment; the countdown and the results have their own sounds. */

@@ -6,6 +6,7 @@ import { useGameStore } from './store/gameStore';
 import { requestPersistentStorage } from './store/saveStorage';
 import { HudOverlay } from './ui/HudOverlay';
 import { MainMenu } from './ui/MainMenu';
+import { OnlineLobbyModal } from './ui/OnlineLobbyModal';
 import { OrientationGuard } from './ui/OrientationGuard';
 import { RaceResults } from './ui/RaceResults';
 import { TouchControls } from './ui/TouchControls';
@@ -19,6 +20,19 @@ export function App() {
   const phase = useGameStore((s) => s.phase);
   const muted = useGameStore((s) => s.muted);
   const startRace = useGameStore((s) => s.startRace);
+  const openOnlineLobby = useGameStore((s) => s.openOnlineLobby);
+
+  useEffect(() => {
+    const code = new URLSearchParams(window.location.search)
+      .get('room')
+      ?.toUpperCase()
+      .replace(/[^A-Z0-9]/g, '')
+      .slice(0, 4);
+    if (code && code.length === 4) {
+      openOnlineLobby(code);
+      window.history.replaceState({}, '', window.location.pathname);
+    }
+  }, [openOnlineLobby]);
 
   useEffect(() => {
     audioManagerRef.current?.setMuted(muted);
@@ -58,11 +72,18 @@ export function App() {
     startRace();
   };
 
+  const handleOpenOnline = () => {
+    audioManagerRef.current?.unlock();
+    void requestPersistentStorage();
+    openOnlineLobby();
+  };
+
   return (
     <div className="relative h-dvh w-full overflow-clip bg-slate-950">
       <div ref={canvasHostRef} className="h-full w-full" />
 
-      <MainMenu onStart={handleStart} />
+      <MainMenu onStart={handleStart} onOpenOnline={handleOpenOnline} />
+      <OnlineLobbyModal />
       {phase === 'building' && <TrackDraftOverlay />}
       <HudOverlay />
       {phase === 'finished' && <RaceResults />}

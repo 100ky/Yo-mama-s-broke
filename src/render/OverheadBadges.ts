@@ -4,7 +4,7 @@ import type { CarVisualRig } from './CarVisualRig';
 
 const BADGE_WIDTH = 256;
 const BADGE_HEIGHT = 116;
-const BADGE_ASPECT = BADGE_HEIGHT / BADGE_WIDTH;
+const BADGE_HEIGHT_NAMED = 154;
 const HUMAN_WORLD_WIDTH = 2.65;
 const BOT_WORLD_WIDTH = 2.15;
 const ABOVE_CAR = 0.9;
@@ -13,12 +13,19 @@ const FADE_NEAR_END = 5.0;
 const FADE_FAR_START = 50;
 const FADE_FAR_END = 78;
 
+export interface BadgeRacerLabel {
+  readonly name: string;
+  readonly isHuman: boolean;
+  readonly isLocal: boolean;
+}
+
 const ITEM_LABELS: Readonly<Record<ItemKind, string>> = {
-  marble: 'Skleněnka',
+  bomb: 'Bomba',
   'homing-marble': 'Magnetka',
   lego: 'Kostka',
   'spring-boost': 'Pružina',
   'magnet-wrench': 'Šroubovák',
+  shield: 'Štít',
 };
 
 interface BadgeSlot {
@@ -29,7 +36,9 @@ interface BadgeSlot {
   readonly sprite: THREE.Sprite;
   readonly baseWidth: number;
   readonly baseHeight: number;
+  readonly canvasHeight: number;
   readonly borderColor: string;
+  readonly racerLabel: BadgeRacerLabel | null;
   lastHp: number;
   lastMaxHp: number;
   lastItem: ItemKind | null;
@@ -98,17 +107,33 @@ function drawItemIcon(
 ): void {
   ctx.save();
   ctx.translate(cx, cy);
-  if (item === 'marble') {
-    ctx.fillStyle = '#38bdf8';
+  if (item === 'bomb') {
+    ctx.fillStyle = '#1e293b';
     ctx.beginPath();
-    ctx.arc(0, 0, 14, 0, Math.PI * 2);
+    ctx.arc(-1, 3, 12, 0, Math.PI * 2);
     ctx.fill();
-    ctx.strokeStyle = '#e0f2fe';
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#94a3b8';
+    ctx.lineWidth = 1.8;
     ctx.stroke();
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = '#64748b';
+    ctx.fillRect(-5, -10, 8, 5);
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 2.2;
     ctx.beginPath();
-    ctx.arc(-5, -5, 4, 0, Math.PI * 2);
+    ctx.moveTo(0, -10);
+    ctx.quadraticCurveTo(6, -15, 11, -12);
+    ctx.stroke();
+    ctx.fillStyle = '#fb923c';
+    ctx.beginPath();
+    ctx.arc(12, -12, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fef08a';
+    ctx.beginPath();
+    ctx.arc(12, -12, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
+    ctx.beginPath();
+    ctx.arc(-5, -1, 3, 0, Math.PI * 2);
     ctx.fill();
   } else if (item === 'homing-marble') {
     ctx.fillStyle = '#f43f5e';
@@ -147,6 +172,26 @@ function drawItemIcon(
     ctx.lineTo(1, -3);
     ctx.closePath();
     ctx.fill();
+  } else if (item === 'shield') {
+    ctx.beginPath();
+    ctx.moveTo(0, -16);
+    ctx.lineTo(13, -10);
+    ctx.lineTo(12, 2);
+    ctx.quadraticCurveTo(9, 12, 0, 16);
+    ctx.quadraticCurveTo(-9, 12, -12, 2);
+    ctx.lineTo(-13, -10);
+    ctx.closePath();
+    ctx.fillStyle = '#38bdf8';
+    ctx.fill();
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = '#e0f2fe';
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0, -11);
+    ctx.lineTo(0, 10);
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.7)';
+    ctx.stroke();
   } else {
     ctx.rotate(-0.6);
     ctx.fillStyle = '#5eead4';
@@ -167,42 +212,72 @@ function redrawBadge(
   maxHp: number,
   heldItem: ItemKind | null,
 ): void {
-  const { ctx } = slot;
+  const { ctx, canvasHeight, racerLabel } = slot;
   if (!ctx) return;
 
-  ctx.clearRect(0, 0, BADGE_WIDTH, BADGE_HEIGHT);
+  ctx.clearRect(0, 0, BADGE_WIDTH, canvasHeight);
+  const yOffset = racerLabel ? 36 : 0;
 
   // Top pill: item rolled from a mystery box
   if (heldItem !== null) {
+    const isShield = heldItem === 'shield';
     roundedRectPath(ctx, 16, 4, 224, 54, 16);
     ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
     ctx.fill();
     ctx.lineWidth = 3.5;
-    ctx.strokeStyle = '#fbbf24';
+    ctx.strokeStyle = isShield ? '#38bdf8' : '#fbbf24';
     ctx.stroke();
 
     drawItemIcon(ctx, heldItem, 52, 31);
 
-    ctx.fillStyle = '#fef3c7';
+    ctx.fillStyle = isShield ? '#e0f2fe' : '#fef3c7';
     ctx.font = 'bold 24px system-ui, sans-serif';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.fillText(ITEM_LABELS[heldItem], 78, 32);
   }
 
+  // Optional player nickname pill for online races
+  if (racerLabel) {
+    roundedRectPath(ctx, 24, 62, 208, 34, 12);
+    ctx.fillStyle = racerLabel.isLocal
+      ? 'rgba(120, 53, 15, 0.92)'
+      : racerLabel.isHuman
+        ? 'rgba(12, 74, 110, 0.9)'
+        : 'rgba(15, 23, 42, 0.78)';
+    ctx.fill();
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = racerLabel.isLocal
+      ? '#fbbf24'
+      : racerLabel.isHuman
+        ? '#38bdf8'
+        : 'rgba(255, 255, 255, 0.25)';
+    ctx.stroke();
+
+    ctx.fillStyle = racerLabel.isLocal
+      ? '#fef3c7'
+      : racerLabel.isHuman
+        ? '#e0f2fe'
+        : '#cbd5e1';
+    ctx.font = 'bold 20px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(racerLabel.name.slice(0, 16), BADGE_WIDTH / 2, 80);
+  }
+
   // Bottom pill: HP bar and numeric value
-  roundedRectPath(ctx, 20, 66, 216, 44, 14);
+  roundedRectPath(ctx, 20, 66 + yOffset, 216, 44, 14);
   ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
   ctx.fill();
   ctx.lineWidth = 3;
   ctx.strokeStyle = slot.borderColor;
   ctx.stroke();
 
-  drawHeartIcon(ctx, 48, 88, 24);
+  drawHeartIcon(ctx, 48, 88 + yOffset, 24);
 
   const ratio = Math.max(0, Math.min(1, hp / Math.max(1, maxHp)));
   const barX = 72;
-  const barY = 79;
+  const barY = 79 + yOffset;
   const barW = 110;
   const barH = 18;
   roundedRectPath(ctx, barX, barY, barW, barH, 9);
@@ -220,7 +295,7 @@ function redrawBadge(
   ctx.font = 'bold 22px system-ui, sans-serif';
   ctx.textAlign = 'right';
   ctx.textBaseline = 'middle';
-  ctx.fillText(String(Math.max(0, Math.round(hp))), 222, 89);
+  ctx.fillText(String(Math.max(0, Math.round(hp))), 222, 89 + yOffset);
 
   slot.texture.needsUpdate = true;
   slot.lastHp = hp;
@@ -233,26 +308,39 @@ export class OverheadBadges {
   readonly root = new THREE.Group();
   private readonly slots: BadgeSlot[] = [];
 
-  constructor(carCount: number, playerIndices: readonly number[]) {
+  constructor(
+    carCount: number,
+    playerIndices: readonly number[],
+    racerLabels?: readonly BadgeRacerLabel[],
+  ) {
     this.root.name = 'overhead_badges';
     const isSplit = playerIndices.length >= 2;
+    const canvasHeight = racerLabels ? BADGE_HEIGHT_NAMED : BADGE_HEIGHT;
+    const aspect = canvasHeight / BADGE_WIDTH;
 
     for (let i = 0; i < carCount; i += 1) {
+      const racerLabel = racerLabels?.[i] ?? null;
       const playerSlot = playerIndices.indexOf(i);
-      const isHuman = playerSlot >= 0;
+      const isHuman = racerLabel ? racerLabel.isHuman : playerSlot >= 0;
       const baseWidth = isHuman ? HUMAN_WORLD_WIDTH : BOT_WORLD_WIDTH;
-      const baseHeight = baseWidth * BADGE_ASPECT;
-      const borderColor = isSplit
-        ? playerSlot === 0
-          ? '#ef4444'
-          : playerSlot === 1
-            ? '#3b82f6'
+      const baseHeight = baseWidth * aspect;
+      const borderColor = racerLabel
+        ? racerLabel.isLocal
+          ? '#fbbf24'
+          : racerLabel.isHuman
+            ? '#38bdf8'
             : 'rgba(255, 255, 255, 0.3)'
-        : 'rgba(255, 255, 255, 0.3)';
+        : isSplit
+          ? playerSlot === 0
+            ? '#ef4444'
+            : playerSlot === 1
+              ? '#3b82f6'
+              : 'rgba(255, 255, 255, 0.3)'
+          : 'rgba(255, 255, 255, 0.3)';
 
       const canvas = document.createElement('canvas');
       canvas.width = BADGE_WIDTH;
-      canvas.height = BADGE_HEIGHT;
+      canvas.height = canvasHeight;
       const ctx = canvas.getContext('2d');
       const texture = new THREE.CanvasTexture(canvas);
       texture.colorSpace = THREE.SRGBColorSpace;
@@ -281,7 +369,9 @@ export class OverheadBadges {
         sprite,
         baseWidth,
         baseHeight,
+        canvasHeight,
         borderColor,
+        racerLabel,
         lastHp: -1,
         lastMaxHp: -1,
         lastItem: null,

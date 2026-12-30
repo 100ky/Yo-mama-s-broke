@@ -369,3 +369,80 @@ describe('make-way championship', () => {
     expect(store().money).toBe(210);
   });
 });
+
+describe('grand prix cup', () => {
+  beforeEach(() => {
+    store().resetProgress();
+    store().setPlayerCount(1);
+    store().pickTrack(AQUARIUM_TRACK);
+    useGameStore.setState({ bestLapsMs: {} });
+    store().setGameMode('cup');
+  });
+
+  afterEach(() => {
+    store().setGameMode('classic');
+  });
+
+  it('switches to track 0 while preserving classicTrack and restores it on toggle', () => {
+    expect(store().classicTrack.id).toBe(AQUARIUM_TRACK.id);
+    expect(store().track.id).toBe(TRACKS[0].id);
+
+    store().pickTrack(TRACKS[2]);
+    expect(store().track.id).toBe(TRACKS[2].id);
+    expect(store().classicTrack.id).toBe(AQUARIUM_TRACK.id);
+
+    store().setGameMode('classic');
+    expect(store().track.id).toBe(AQUARIUM_TRACK.id);
+  });
+
+  it('runs all 4 tracks sequentially, saves lap records, awards final bonus once, and cleans up on menu', () => {
+    store().startRace();
+    expect(store().phase).toBe('racing');
+    expect(store().track.id).toBe(TRACKS[0].id);
+    expect(store().cup?.raceIndex).toBe(0);
+    expect(store().cup?.totalRaces).toBe(TRACKS.length);
+
+    const standings = [
+      { id: 'player', totalMs: 40_000 },
+      { id: 'bot-1', totalMs: 41_000 },
+      { id: 'bot-2', totalMs: 42_000 },
+      { id: 'bot-3', totalMs: 43_000 },
+      { id: 'bot-4', totalMs: 44_000 },
+      { id: 'bot-5', totalMs: 45_000 },
+    ];
+
+    for (let i = 0; i < TRACKS.length; i += 1) {
+      expect(store().track.id).toBe(TRACKS[i].id);
+      expect(store().cup?.raceIndex).toBe(i);
+
+      store().completeLap(15_000 + i * 1_000);
+      expect(getBestLapMs(store())).toBe(15_000 + i * 1_000);
+
+      store().finishRace(standings);
+      expect(store().phase).toBe('finished');
+      expect(store().cup?.scores.player).toBe((i + 1) * 10);
+      expect(store().cup?.racePayout).toBe(120);
+
+      if (i < TRACKS.length - 1) {
+        expect(store().cup?.winnerId).toBeNull();
+        expect(store().cup?.cupBonus).toBe(0);
+        store().nextCupRace();
+        expect(store().phase).toBe('racing');
+      } else {
+        expect(store().cup?.winnerId).toBe('player');
+        expect(store().cup?.cupBonus).toBe(240);
+        expect(store().money).toBe(TRACKS.length * 120 + 240);
+        expect(store().lastBotPayouts['bot-1']).toBe(70 + 150);
+        expect(store().lastBotBought['bot-1'].length).toBeGreaterThan(0);
+
+        // Guard against double payout on late bot finish
+        store().finishRace(standings);
+        expect(store().money).toBe(TRACKS.length * 120 + 240);
+      }
+    }
+
+    store().returnToMenu();
+    expect(store().cup).toBeNull();
+    expect(store().track.id).toBe(AQUARIUM_TRACK.id);
+  });
+});

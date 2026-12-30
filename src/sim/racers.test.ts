@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { lineUpRacers, TOYS } from './racers';
+import { lineUpOnlineRacers, lineUpRacers, TOYS } from './racers';
 import { PLAYER_CAR_ID, SECOND_PLAYER_CAR_ID } from './types';
 
 describe('lineUpRacers', () => {
@@ -48,6 +48,26 @@ describe('lineUpRacers', () => {
     const p2 = racers.find(({ id }) => id === SECOND_PLAYER_CAR_ID);
     expect(p1?.toy).toBe('duck');
     expect(p2?.toy).not.toBe('duck');
+    expect(new Set(racers.map(({ toy }) => toy)).size).toBe(TOYS.length);
+  });
+});
+
+describe('lineUpOnlineRacers', () => {
+  it('fills empty slots with bots and keeps human ids, names and unique toys', () => {
+    const racers = lineUpOnlineRacers([
+      { id: 'p-1', name: 'Pepa', toy: 'rabbit' },
+      { id: 'p-2', name: 'Jana', toy: 'rabbit' },
+    ]);
+    expect(racers).toHaveLength(TOYS.length);
+    expect(racers.filter(({ bot }) => bot)).toHaveLength(TOYS.length - 2);
+    expect(racers.at(-2)).toMatchObject({
+      id: 'p-1',
+      name: 'Pepa',
+      toy: 'rabbit',
+    });
+    expect(racers.at(-1)?.id).toBe('p-2');
+    expect(racers.at(-1)?.name).toBe('Jana');
+    expect(racers.at(-1)?.toy).not.toBe('rabbit');
     expect(new Set(racers.map(({ toy }) => toy)).size).toBe(TOYS.length);
   });
 });

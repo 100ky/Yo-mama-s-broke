@@ -1,18 +1,22 @@
 import { useEffect, useState } from 'react';
 import { formatBindingsHint, formatKeyCode } from '../input/keyBindings';
+import { onlineController } from '../net/OnlineController';
 import { countBrokenParts, type ItemKind } from '../sim/types';
 import { useGameStore } from '../store/gameStore';
 import { KeySettingsModal } from './KeySettingsModal';
 import { LapPanel } from './LapPanel';
+import { LiveStandings } from './LiveStandings';
+import { MiniMap } from './MiniMap';
 import { RaceMessage } from './RaceMessage';
 import { MusicButton, MuteButton } from './SoundButtons';
 
 const ITEM_META: Readonly<Record<ItemKind, { name: string; icon: string }>> = {
-  marble: { name: 'Skleněnka', icon: '🔵' },
+  bomb: { name: 'Bomba', icon: '💣' },
   'homing-marble': { name: 'Magnetka', icon: '🔴' },
   lego: { name: 'Kostka', icon: '🧱' },
   'spring-boost': { name: 'Pružina', icon: '⚡' },
   'magnet-wrench': { name: 'Šroubovák', icon: '🔧' },
+  shield: { name: 'Štít', icon: '🛡️' },
 };
 
 function ItemAndHealth({
@@ -33,6 +37,7 @@ function ItemAndHealth({
   const itemKey = useGameStore((s) => s.keyBindings[player - 1].item);
   const broken = countBrokenParts(damageMask);
   const meta = heldItem ? ITEM_META[heldItem] : null;
+  const isShield = heldItem === 'shield';
   const hpPct = Math.max(0, Math.min(100, (hp / Math.max(1, maxHp)) * 100));
   const hpColor =
     hpPct > 60 ? 'bg-emerald-400' : hpPct > 30 ? 'bg-amber-400' : 'bg-rose-500';
@@ -41,16 +46,32 @@ function ItemAndHealth({
     <div className="flex flex-wrap items-center gap-2">
       <div
         className={`flex items-center gap-1.5 rounded-xl border px-2.5 py-1 ${
-          meta
-            ? 'border-amber-400/70 bg-slate-900/90 text-amber-200'
-            : 'border-dashed border-white/25 bg-slate-900/70 text-slate-400'
+          isShield
+            ? 'border-sky-400/80 bg-sky-950/90 text-sky-200'
+            : meta
+              ? 'border-amber-400/70 bg-slate-900/90 text-amber-200'
+              : 'border-dashed border-white/25 bg-slate-900/70 text-slate-400'
         } ${compact ? 'text-xs' : 'text-sm'}`}
       >
         <span aria-hidden="true">{meta ? meta.icon : '❓'}</span>
         <span className="font-bold">{meta ? meta.name : 'Krabička'}</span>
-        <span className="rounded bg-white/10 px-1 font-sans text-[10px] font-semibold text-slate-200 pointer-coarse:hidden">
-          {formatKeyCode(itemKey)}
-        </span>
+        {isShield ? (
+          <>
+            <span className="rounded bg-sky-400/20 px-1 font-sans text-[10px] font-bold text-sky-200">
+              AUTO
+            </span>
+            <span
+              title="Pasivní štít — klávesou ho zahodíš"
+              className="rounded bg-white/10 px-1 font-sans text-[10px] font-semibold text-sky-100 pointer-coarse:hidden"
+            >
+              Zahodit: {formatKeyCode(itemKey)}
+            </span>
+          </>
+        ) : (
+          <span className="rounded bg-white/10 px-1 font-sans text-[10px] font-semibold text-slate-200 pointer-coarse:hidden">
+            {formatKeyCode(itemKey)}
+          </span>
+        )}
       </div>
 
       <div className="flex items-center gap-1.5 rounded-xl bg-slate-900/85 px-2.5 py-1">
@@ -99,6 +120,8 @@ function ItemAndHealth({
 
 export function HudOverlay() {
   const phase = useGameStore((s) => s.phase);
+  const online = useGameStore((s) => s.online);
+  const onlinePingMs = useGameStore((s) => s.onlinePingMs);
   const playerCount = useGameStore((s) => s.playerCount);
   const countdown = useGameStore((s) => s.countdown);
   const keyBindings = useGameStore((s) => s.keyBindings);
@@ -110,24 +133,31 @@ export function HudOverlay() {
   const returnToMenu = useGameStore((s) => s.returnToMenu);
   const startRace = useGameStore((s) => s.startRace);
   const [isKeysOpen, setIsKeysOpen] = useState(false);
+  const [isOnlineMenuOpen, setIsOnlineMenuOpen] = useState(false);
 
   useEffect(() => {
     if (phase !== 'paused') setIsKeysOpen(false);
-  }, [phase]);
+    if (!online) setIsOnlineMenuOpen(false);
+  }, [phase, online]);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (isKeysOpen) return;
-      if (event.code === 'Escape' && !event.repeat) togglePause();
+      if (event.code !== 'Escape' || event.repeat) return;
+      if (online) {
+        setIsOnlineMenuOpen((open) => !open);
+      } else {
+        togglePause();
+      }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [togglePause, isKeysOpen]);
+  }, [togglePause, isKeysOpen, online]);
 
   if (phase === 'menu' || phase === 'building' || phase === 'finished')
     return null;
 
-  const isSplitHud = playerCount === 2 && countdown <= 3;
+  const isSplitHud = !online && playerCount === 2 && countdown <= 3;
 
   return (
     <div className="pointer-events-none absolute inset-0">
@@ -152,8 +182,15 @@ export function HudOverlay() {
             <div className="flex flex-col items-start gap-2">
               <LapPanel />
               <ItemAndHealth player={1} />
+              <LiveStandings />
               <div className="flex items-center gap-2 rounded-lg bg-slate-900/60 px-3 py-1.5 text-xs font-medium">
                 <span>{fps} FPS</span>
+                {online && (
+                  <span className="rounded bg-sky-500/25 px-1.5 py-0.5 font-bold text-sky-200">
+                    ONLINE · {online.roomCode}
+                    {onlinePingMs !== null ? ` · ${onlinePingMs} ms` : ''}
+                  </span>
+                )}
                 {isDrifting && (
                   <span className="rounded bg-amber-500 px-1.5 py-0.5 font-bold text-slate-950">
                     DRIFT
@@ -167,7 +204,16 @@ export function HudOverlay() {
               </div>
             </div>
 
-            <RaceButtons />
+            <div className="flex flex-col items-end gap-2">
+              <RaceButtons
+                onOnlineMenu={
+                  online
+                    ? () => setIsOnlineMenuOpen((open) => !open)
+                    : undefined
+                }
+              />
+              <MiniMap />
+            </div>
           </div>
 
           <div className="flex items-end justify-between pointer-coarse:justify-center">
@@ -187,7 +233,41 @@ export function HudOverlay() {
         </div>
       )}
 
-      {phase === 'paused' && (
+      {online && isOnlineMenuOpen && (
+        <div className="pointer-events-auto absolute inset-0 flex items-center justify-center bg-slate-950/65">
+          <div className="flex flex-col items-center gap-3 rounded-2xl border border-slate-700 bg-slate-900/95 p-6 shadow-xl">
+            <h2 className="text-xl font-bold text-white">Online závod běží</h2>
+            <p className="text-xs text-slate-400">
+              Pokoj {online.roomCode} · ostatní hráči jedou dál
+            </p>
+            <div className="flex flex-wrap justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => setIsOnlineMenuOpen(false)}
+                className="min-h-12 cursor-pointer rounded-xl bg-emerald-500 px-5 font-semibold text-slate-950 active:bg-emerald-400"
+              >
+                Pokračovat
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsKeysOpen(true)}
+                className="min-h-12 cursor-pointer rounded-xl bg-slate-700 px-5 font-semibold text-white pointer-coarse:hidden active:bg-slate-600"
+              >
+                Klávesy
+              </button>
+              <button
+                type="button"
+                onClick={() => void onlineController.leaveRoom()}
+                className="min-h-12 cursor-pointer rounded-xl bg-rose-600 px-5 font-semibold text-white active:bg-rose-500"
+              >
+                Opustit online
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {!online && phase === 'paused' && (
         <div className="pointer-events-auto absolute inset-0 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs">
           <div className="flex flex-col items-center gap-3 rounded-2xl border border-slate-700 bg-slate-900/95 p-6 shadow-xl">
             <h2 className="text-xl font-bold text-white">Pauza</h2>
@@ -226,7 +306,7 @@ export function HudOverlay() {
       )}
 
       <KeySettingsModal
-        isOpen={phase === 'paused' && isKeysOpen}
+        isOpen={(phase === 'paused' || isOnlineMenuOpen) && isKeysOpen}
         onClose={() => setIsKeysOpen(false)}
       />
     </div>
@@ -267,6 +347,7 @@ function SplitView({ player }: { player: 1 | 2 }) {
             <ItemAndHealth player={player} compact />
           </div>
           <LapPanel player={player} compact />
+          {isFirst && <LiveStandings compact />}
           <div className="flex items-center gap-2 text-xs font-bold text-slate-950">
             {isFirst && <FrameRate />}
             {isDrifting && (
@@ -283,7 +364,12 @@ function SplitView({ player }: { player: 1 | 2 }) {
             )}
           </div>
         </div>
-        {isFirst && <RaceButtons compact />}
+        {isFirst && (
+          <div className="flex flex-col items-end gap-2">
+            <RaceButtons compact />
+            <MiniMap />
+          </div>
+        )}
       </div>
 
       <div className="flex items-end justify-between gap-2">
@@ -313,7 +399,13 @@ function FrameRate() {
   );
 }
 
-function RaceButtons({ compact = false }: { compact?: boolean }) {
+function RaceButtons({
+  compact = false,
+  onOnlineMenu,
+}: {
+  compact?: boolean;
+  onOnlineMenu?: () => void;
+}) {
   const phase = useGameStore((s) => s.phase);
   const togglePause = useGameStore((s) => s.togglePause);
   const className = `${
@@ -326,10 +418,10 @@ function RaceButtons({ compact = false }: { compact?: boolean }) {
       <MuteButton className={className} iconClassName="w-5" />
       <button
         type="button"
-        onClick={togglePause}
+        onClick={onOnlineMenu ?? togglePause}
         className={`${className} px-3`}
       >
-        {phase === 'paused' ? 'Pokračovat' : 'Pauza'}
+        {onOnlineMenu ? 'Menu' : phase === 'paused' ? 'Pokračovat' : 'Pauza'}
       </button>
     </div>
   );

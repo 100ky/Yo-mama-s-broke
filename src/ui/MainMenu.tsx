@@ -10,7 +10,7 @@ import {
 import { TARGET_SCORE_OPTIONS } from '../sim/makeWay';
 import { TOYS, type ToyKind } from '../sim/racers';
 import { TRACKS } from '../sim/tracks';
-import { getWealthStatus } from '../sim/upgrades';
+import { getUpgradeCost, getWealthStatus } from '../sim/upgrades';
 import {
   getBestLapMs,
   getPlayerToy,
@@ -27,10 +27,11 @@ import { TrackPlan } from './TrackPlan';
 
 /** Their touch areas reach out to where there is nothing else to touch. */
 const soundButtonClass =
-  'relative shrink-0 cursor-pointer rounded-[0.4em] after:absolute after:-inset-x-1 after:-inset-y-2.5';
+  'retro-pill relative flex h-[2.55em] w-[2.7em] shrink-0 cursor-pointer items-center justify-center after:absolute after:-inset-x-1 after:-inset-y-2.5';
 
 interface MainMenuProps {
   onStart: () => void;
+  onOpenOnline: () => void;
 }
 
 function nextFreeToy(
@@ -51,19 +52,23 @@ function nextFreeToy(
  * Advertising leaflet in which a child circles the toy and the track with a crayon.
  * It leaves a part of the screen to the children who show the picked toy.
  */
-export function MainMenu({ onStart }: MainMenuProps) {
+export function MainMenu({ onStart, onOpenOnline }: MainMenuProps) {
   const isOpen = useGameStore((s) => s.phase === 'menu');
+  const isOnlineLobbyOpen = useGameStore((s) => s.isOnlineLobbyOpen);
+  const onlineNotice = useGameStore((s) => s.onlineNotice);
   const playerCount = useGameStore((s) => s.playerCount);
   const pickedToy = useGameStore(getPlayerToy);
   const secondToy = useGameStore(getSecondPlayerToy);
   const gameMode = useGameStore((s) => s.gameMode);
   const classicTrack = useGameStore((s) => s.classicTrack);
+  const currentTrack = useGameStore((s) => s.track);
   const makeWayTargetScore = useGameStore((s) => s.makeWayTargetScore);
   const bestLapsMs = useGameStore((s) => s.bestLapsMs);
   const keyBindings = useGameStore((s) => s.keyBindings);
   const money = useGameStore((s) => s.money);
   const p2Money = useGameStore((s) => s.p2Money);
   const upgrades = useGameStore((s) => s.upgrades);
+  const p2Upgrades = useGameStore((s) => s.p2Upgrades);
   const setPlayerCount = useGameStore((s) => s.setPlayerCount);
   const setGameMode = useGameStore((s) => s.setGameMode);
   const setMakeWayTargetScore = useGameStore((s) => s.setMakeWayTargetScore);
@@ -74,8 +79,16 @@ export function MainMenu({ onStart }: MainMenuProps) {
   const [isKeysOpen, setIsKeysOpen] = useState(false);
   const [isGarageOpen, setIsGarageOpen] = useState(false);
   const [activePicker, setActivePicker] = useState<1 | 2>(1);
-  const isModalOpen = isKeysOpen || isGarageOpen;
+  const isModalOpen = isKeysOpen || isGarageOpen || isOnlineLobbyOpen;
   const wealth = getWealthStatus(upgrades);
+  const canBuy = (cash: number, levels: typeof upgrades) =>
+    (['sturdy', 'spring', 'wheels'] as const).some((stat) => {
+      const cost = getUpgradeCost(levels[stat]);
+      return cost !== null && cost <= cash;
+    });
+  const hasAffordableUpgrade =
+    canBuy(money, upgrades) ||
+    (playerCount === 2 && canBuy(p2Money, p2Upgrades));
 
   // Arrows pick and Enter starts the race right away
   useEffect(() => {
@@ -183,151 +196,235 @@ export function MainMenu({ onStart }: MainMenuProps) {
         <header className="flex items-start justify-between gap-[0.8em]">
           {/* On phones the money is on the same line, the title gets what is left */}
           <div className="@container min-w-0 flex-1 roomy:@container-normal roomy:flex-none">
-            <h1 className="misprint font-toy text-[min(3.4em,9.1cqi)] leading-none whitespace-nowrap roomy:text-[4.5em] roomy:leading-[0.95]">
+            <h1 className="misprint font-toy text-[min(3.4em,9.1cqi)] leading-none whitespace-nowrap roomy:text-[4.35em] roomy:leading-[0.94]">
               Yo Mama's <br className="hidden roomy:block" />
               Broke
             </h1>
+            <p className="mt-[0.35em] hidden font-sans text-[1em] font-bold tracking-[0.02em] text-ink-light roomy:block">
+              Závody hraček po celém bytě
+            </p>
           </div>
-          <div className="flex min-w-0 flex-col items-end gap-[0.35em]">
-            <div className="flex items-center gap-[0.55em] roomy:flex-col roomy:items-end roomy:gap-[0.5em]">
+          <div className="flex min-w-0 flex-col items-end gap-[0.45em]">
+            <div className="flex items-center gap-[0.55em] roomy:flex-col roomy:items-end roomy:gap-[0.45em]">
               <button
                 type="button"
                 onClick={() => setIsGarageOpen(true)}
-                className="flex shrink-0 cursor-pointer items-center gap-[0.45em] rounded-[0.5em] border-[0.16em] border-ink bg-white px-[0.75em] py-[0.3em] font-sans text-[1em] font-bold whitespace-nowrap text-ink shadow-sm hover:bg-ink-pale/50"
+                className="retro-pill relative flex shrink-0 cursor-pointer items-center gap-[0.5em] px-[0.7em] py-[0.32em] font-sans text-[1em] font-bold whitespace-nowrap text-ink"
               >
+                <span
+                  aria-hidden="true"
+                  className="inline-flex h-[1.35em] w-[1.35em] items-center justify-center rounded-full border-[0.12em] border-ink/40 bg-sun text-[0.78em] leading-none font-black text-ink"
+                >
+                  Kč
+                </span>
                 <span className="tabular-nums">
                   {playerCount === 2
                     ? `1P ${money} · 2P ${p2Money} Kč`
                     : `${money} Kč`}
                 </span>
-                <span className="rounded-[0.3em] bg-ink px-[0.45em] py-[0.12em] text-[0.88em] text-sun">
+                <span className="rounded-[0.35em] bg-ink px-[0.5em] py-[0.14em] text-[0.86em] text-sun">
                   Dílna
                 </span>
+                {hasAffordableUpgrade && (
+                  <>
+                    <span
+                      aria-hidden="true"
+                      className="absolute -top-[0.28em] -right-[0.28em] h-[0.7em] w-[0.7em] rounded-full border-[0.12em] border-white bg-crayon"
+                    />
+                    <span className="sr-only"> — dostupné vylepšení</span>
+                  </>
+                )}
               </button>
-              <div className="flex items-center gap-[0.55em]">
-                <p className="hidden text-right font-sans text-[1.05em] leading-tight font-bold text-ink-light roomy:block">
+              <div className="flex items-center gap-[0.45em]">
+                <p className="hidden rounded-full border-[0.12em] border-ink/20 bg-white/75 px-[0.65em] py-[0.18em] text-right font-sans text-[0.9em] leading-tight font-bold text-ink-light roomy:block">
                   {wealth.title}
                 </p>
                 <MusicButton
                   className={soundButtonClass}
-                  iconClassName="w-[2.5em]"
+                  iconClassName="w-[1.85em]"
                 />
                 <MuteButton
                   className={soundButtonClass}
-                  iconClassName="w-[2.7em]"
+                  iconClassName="w-[1.95em]"
                 />
               </div>
             </div>
-            <p className="hidden text-right font-toy text-[1.4em] leading-tight roomy:block">
-              Závody hraček po celém bytě
-            </p>
           </div>
         </header>
 
-        <fieldset className="grid max-h-[17em] min-h-0 flex-10 grid-cols-6 gap-[0.7em] portrait:max-h-[24em] portrait:flex-18 portrait:grid-cols-3">
-          <legend className="sr-only">Hračka</legend>
-          {TOYS.map(({ kind, name, note }) => {
-            const isP1 = kind === pickedToy;
-            const isP2 = playerCount === 2 && kind === secondToy;
-            return (
-              <Offer
-                key={kind}
-                group="toy"
-                name={name}
-                note={note}
-                isPicked={isP1}
-                isSecondPicked={isP2}
-                playerLabel={
-                  playerCount === 2
-                    ? isP1
-                      ? '1. hráč'
-                      : isP2
-                        ? '2. hráč'
-                        : undefined
-                    : undefined
-                }
-                onPick={() => handleToyPick(kind)}
-              >
-                <ToyPicture toy={kind} />
-              </Offer>
-            );
-          })}
-        </fieldset>
-
-        <div className="flex shrink-0 flex-wrap items-center justify-center gap-[0.6em]">
-          <div className="flex overflow-hidden rounded-[0.45em] border-[0.16em] border-ink bg-white font-sans text-[1em] font-bold">
-            <button
-              type="button"
-              aria-pressed={gameMode === 'classic'}
-              onClick={() => setGameMode('classic')}
-              className={`cursor-pointer px-[0.9em] py-[0.3em] transition-colors ${
-                gameMode === 'classic'
-                  ? 'bg-ink text-sun'
-                  : 'text-ink hover:bg-ink-pale/50'
-              }`}
-            >
-              Klasika (3 kola)
-            </button>
-            <button
-              type="button"
-              aria-pressed={gameMode === 'make-way'}
-              onClick={() => setGameMode('make-way')}
-              className={`cursor-pointer px-[0.9em] py-[0.3em] transition-colors ${
-                gameMode === 'make-way'
-                  ? 'bg-ink text-sun'
-                  : 'text-ink hover:bg-ink-pale/50'
-              }`}
-            >
-              Úprava tratě (Make Way)
-            </button>
-          </div>
-
-          {gameMode === 'make-way' && (
-            <div className="flex items-center gap-[0.35em] font-sans text-[0.95em] font-bold">
-              <span className="text-ink">Cíl:</span>
-              {TARGET_SCORE_OPTIONS.map((score) => (
+        <section className="flex min-h-0 flex-10 flex-col gap-[0.45em] portrait:flex-18">
+          <div className="flex shrink-0 items-center justify-between gap-[0.6em]">
+            <h2 className="font-sans text-[0.88em] font-black tracking-[0.12em] text-ink/75 uppercase">
+              Závodník
+            </h2>
+            {playerCount === 2 && (
+              <div className="retro-pill flex overflow-hidden font-sans text-[0.85em] font-bold pointer-coarse:hidden">
                 <button
-                  key={score}
                   type="button"
-                  aria-pressed={makeWayTargetScore === score}
-                  onClick={() => setMakeWayTargetScore(score)}
-                  className={`cursor-pointer rounded-[0.4em] border-[0.14em] border-ink px-[0.65em] py-[0.2em] ${
-                    makeWayTargetScore === score
-                      ? 'bg-ink text-sun'
-                      : 'bg-white text-ink hover:bg-ink-pale/50'
+                  aria-pressed={activePicker === 1}
+                  onClick={() => setActivePicker(1)}
+                  className={`cursor-pointer px-[0.65em] py-[0.18em] transition-colors ${
+                    activePicker === 1
+                      ? 'bg-crayon text-white'
+                      : 'text-crayon hover:bg-crayon/10'
                   }`}
                 >
-                  {score} b.
+                  Vybírá 1P
                 </button>
-              ))}
-            </div>
-          )}
-        </div>
+                <button
+                  type="button"
+                  aria-pressed={activePicker === 2}
+                  onClick={() => setActivePicker(2)}
+                  className={`cursor-pointer px-[0.65em] py-[0.18em] transition-colors ${
+                    activePicker === 2
+                      ? 'bg-blue-700 text-white'
+                      : 'text-blue-700 hover:bg-blue-700/10'
+                  }`}
+                >
+                  Vybírá 2P
+                </button>
+              </div>
+            )}
+          </div>
+          <fieldset className="grid max-h-[16.5em] min-h-0 flex-1 grid-cols-6 gap-[0.65em] portrait:max-h-[24em] portrait:grid-cols-3">
+            <legend className="sr-only">Hračka</legend>
+            {TOYS.map(({ kind, name, note }) => {
+              const isP1 = kind === pickedToy;
+              const isP2 = playerCount === 2 && kind === secondToy;
+              return (
+                <Offer
+                  key={kind}
+                  group="toy"
+                  name={name}
+                  note={note}
+                  isPicked={isP1}
+                  isSecondPicked={isP2}
+                  playerLabel={
+                    playerCount === 2
+                      ? isP1
+                        ? '1. hráč'
+                        : isP2
+                          ? '2. hráč'
+                          : undefined
+                      : undefined
+                  }
+                  onPick={() => handleToyPick(kind)}
+                >
+                  <ToyPicture toy={kind} />
+                </Offer>
+              );
+            })}
+          </fieldset>
+        </section>
 
-        <fieldset className="grid max-h-[15.5em] min-h-0 flex-11 grid-cols-3 gap-[0.9em]">
-          <legend className="sr-only">Trať</legend>
-          {TRACKS.map((track) => (
-            <Offer
-              key={track.id}
-              group="track"
-              name={track.name}
-              note={
-                gameMode === 'make-way'
-                  ? 'Vyber a každé kolo ji upravuj!'
-                  : track.note
-              }
-              recordMs={getBestLapMs({ track, bestLapsMs }) ?? undefined}
-              isPicked={track === classicTrack}
-              onPick={() => pickTrack(track)}
-            >
-              <TrackPlan track={track} />
-            </Offer>
-          ))}
-        </fieldset>
+        <section className="flex min-h-0 flex-11 flex-col gap-[0.45em]">
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-[0.5em]">
+            <h2 className="font-sans text-[0.88em] font-black tracking-[0.12em] text-ink/75 uppercase">
+              Trať
+            </h2>
+            <div className="flex flex-wrap items-center gap-[0.5em]">
+              <div className="retro-pill flex overflow-hidden font-sans text-[0.9em] font-bold">
+                <button
+                  type="button"
+                  aria-pressed={gameMode === 'classic'}
+                  onClick={() => setGameMode('classic')}
+                  className={`cursor-pointer px-[0.8em] py-[0.22em] transition-colors ${
+                    gameMode === 'classic'
+                      ? 'bg-ink text-sun'
+                      : 'text-ink hover:bg-ink-pale/45'
+                  }`}
+                >
+                  Klasika · 3 kola
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={gameMode === 'cup'}
+                  onClick={() => setGameMode('cup')}
+                  className={`cursor-pointer px-[0.8em] py-[0.22em] transition-colors ${
+                    gameMode === 'cup'
+                      ? 'bg-ink text-sun'
+                      : 'text-ink hover:bg-ink-pale/45'
+                  }`}
+                >
+                  Šampionát · 4 tratě
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={gameMode === 'make-way'}
+                  onClick={() => setGameMode('make-way')}
+                  className={`cursor-pointer px-[0.8em] py-[0.22em] transition-colors ${
+                    gameMode === 'make-way'
+                      ? 'bg-ink text-sun'
+                      : 'text-ink hover:bg-ink-pale/45'
+                  }`}
+                >
+                  Úprava tratě
+                </button>
+              </div>
+
+              {gameMode === 'cup' && (
+                <p className="font-sans text-[0.85em] font-bold text-ink/75">
+                  4 tratě v řadě · celkové body
+                </p>
+              )}
+
+              {gameMode === 'make-way' && (
+                <div className="flex items-center gap-[0.3em] font-sans text-[0.88em] font-bold">
+                  <span className="text-ink/80">Cíl:</span>
+                  {TARGET_SCORE_OPTIONS.map((score) => (
+                    <button
+                      key={score}
+                      type="button"
+                      aria-pressed={makeWayTargetScore === score}
+                      onClick={() => setMakeWayTargetScore(score)}
+                      className={`retro-pill cursor-pointer px-[0.58em] py-[0.18em] ${
+                        makeWayTargetScore === score
+                          ? 'bg-ink text-sun'
+                          : 'text-ink hover:bg-ink-pale/45'
+                      }`}
+                    >
+                      {score} b.
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <fieldset className="grid max-h-[15.5em] min-h-0 flex-1 grid-cols-4 gap-[0.65em] portrait:grid-cols-2">
+            <legend className="sr-only">Trať</legend>
+            {TRACKS.map((track, index) => (
+              <Offer
+                key={track.id}
+                group="track"
+                name={track.name}
+                note={
+                  gameMode === 'make-way'
+                    ? 'Vyber a každé kolo ji upravuj!'
+                    : track.note
+                }
+                recordMs={getBestLapMs({ track, bestLapsMs }) ?? undefined}
+                badge={
+                  gameMode === 'cup'
+                    ? `${index + 1}/${TRACKS.length}`
+                    : undefined
+                }
+                isPicked={
+                  gameMode === 'cup'
+                    ? track === currentTrack
+                    : track === classicTrack
+                }
+                onPick={() => pickTrack(track)}
+              >
+                <TrackPlan track={track} />
+              </Offer>
+            ))}
+          </fieldset>
+        </section>
 
         <div className="flex shrink-0 items-stretch gap-[0.9em]">
           <div className="flex shrink-0 flex-col justify-between gap-[0.45em] pointer-coarse:hidden">
-            <div className="flex overflow-hidden rounded-[0.45em] border-[0.16em] border-ink bg-white font-sans text-[1.05em] font-bold">
+            <div className="retro-pill flex overflow-hidden font-sans text-[1em] font-bold">
               <button
                 type="button"
                 aria-pressed={playerCount === 1}
@@ -338,7 +435,7 @@ export function MainMenu({ onStart }: MainMenuProps) {
                 className={`cursor-pointer px-[0.85em] py-[0.35em] transition-colors ${
                   playerCount === 1
                     ? 'bg-ink text-sun'
-                    : 'text-ink hover:bg-ink-pale/50'
+                    : 'text-ink hover:bg-ink-pale/45'
                 }`}
               >
                 1 hráč
@@ -353,60 +450,52 @@ export function MainMenu({ onStart }: MainMenuProps) {
                 className={`cursor-pointer px-[0.85em] py-[0.35em] transition-colors ${
                   playerCount === 2
                     ? 'bg-ink text-sun'
-                    : 'text-ink hover:bg-ink-pale/50'
+                    : 'text-ink hover:bg-ink-pale/45'
                 }`}
               >
                 2 hráči
               </button>
             </div>
 
-            <div className="flex gap-[0.45em]">
-              {playerCount === 2 && (
-                <div className="flex overflow-hidden rounded-[0.45em] border-[0.16em] border-ink bg-white font-sans text-[0.9em] font-bold">
-                  <button
-                    type="button"
-                    aria-pressed={activePicker === 1}
-                    onClick={() => setActivePicker(1)}
-                    className={`cursor-pointer px-[0.55em] py-[0.25em] ${
-                      activePicker === 1
-                        ? 'bg-crayon text-white'
-                        : 'text-crayon'
-                    }`}
-                  >
-                    1P
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={activePicker === 2}
-                    onClick={() => setActivePicker(2)}
-                    className={`cursor-pointer px-[0.55em] py-[0.25em] ${
-                      activePicker === 2
-                        ? 'bg-blue-700 text-white'
-                        : 'text-blue-700'
-                    }`}
-                  >
-                    2P
-                  </button>
-                </div>
-              )}
-              <button
-                type="button"
-                onClick={() => setIsKeysOpen(true)}
-                className="flex-1 cursor-pointer rounded-[0.45em] border-[0.16em] border-ink bg-white px-[0.85em] py-[0.25em] font-sans text-[1em] font-bold text-ink hover:bg-ink-pale/50"
-              >
-                Klávesy
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => setIsKeysOpen(true)}
+              className="retro-pill flex-1 cursor-pointer px-[0.85em] py-[0.28em] font-sans text-[0.98em] font-bold text-ink"
+            >
+              Klávesy
+            </button>
           </div>
 
           <button
-            type="submit"
-            className="group ticket flex h-[5.6em] min-h-12 flex-1 cursor-pointer items-center justify-center gap-[1.2em] bg-ink text-sun outline-sun hover:bg-ink-light focus-visible:-outline-offset-[0.7em] focus-visible:outline-[0.2em] focus-visible:outline-dashed active:bg-ink-light"
+            type="button"
+            onClick={onOpenOnline}
+            className="retro-pill flex shrink-0 cursor-pointer flex-col items-center justify-center bg-sky-100 px-[1em] font-sans font-black text-ink hover:bg-sky-200"
           >
+            <span aria-hidden="true" className="text-[1.4em] leading-none">
+              🌐
+            </span>
+            <span className="mt-[0.15em] text-[0.92em] leading-none">
+              Online
+            </span>
+          </button>
+
+          <button
+            type="submit"
+            className="group ticket relative flex h-[5.4em] min-h-12 flex-1 cursor-pointer items-center justify-center gap-[1.15em] bg-ink text-sun outline-sun hover:bg-ink-light focus-visible:-outline-offset-[0.7em] focus-visible:outline-[0.2em] focus-visible:outline-dashed active:bg-ink-light"
+          >
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-[0.42em] rounded-[0.35em] border-[0.12em] border-dashed border-sun/35"
+            />
             <WindUpKeyIcon />
             <span className="font-toy text-[3.1em] leading-none">Start</span>
           </button>
         </div>
+        {onlineNotice && (
+          <p className="rounded-lg bg-rose-600 px-3 py-1.5 text-center font-sans text-[0.9em] font-bold text-white">
+            {onlineNotice}
+          </p>
+        )}
       </form>
 
       <KeySettingsModal
@@ -426,6 +515,7 @@ interface OfferProps {
   name: string;
   note: string;
   recordMs?: number;
+  badge?: string;
   isPicked: boolean;
   isSecondPicked?: boolean;
   playerLabel?: string;
@@ -439,6 +529,7 @@ function Offer({
   name,
   note,
   recordMs,
+  badge,
   isPicked,
   isSecondPicked = false,
   playerLabel,
@@ -446,7 +537,10 @@ function Offer({
   children,
 }: OfferProps) {
   return (
-    <label className="halftone relative flex min-h-0 min-w-0 cursor-pointer flex-col items-center bg-white px-[0.45em] pt-[0.9em] pb-[0.5em] text-center">
+    <label
+      data-picked={isPicked || isSecondPicked}
+      className="offer-card halftone relative flex min-h-0 min-w-0 cursor-pointer flex-col items-center px-[0.5em] pt-[0.8em] pb-[0.5em] text-center"
+    >
       <input
         type="radio"
         name={group}
@@ -460,7 +554,7 @@ function Offer({
       <span className="relative block min-h-0 w-full flex-1">{children}</span>
       <span
         className={`relative font-toy leading-tight decoration-crayon decoration-[0.14em] underline-offset-[0.14em] pointer-fine:peer-focus-visible:underline ${
-          group === 'toy' ? 'text-[1.2em]' : 'text-[1.7em]'
+          group === 'toy' ? 'text-[1.2em]' : 'text-[1.45em]'
         }`}
       >
         {name}
@@ -469,6 +563,11 @@ function Offer({
         {note}
       </span>
       {recordMs !== undefined && <RecordTag ms={recordMs} />}
+      {badge && !playerLabel && (
+        <span className="absolute -top-[0.85em] left-[0.2em] z-20 rounded-[0.35em] bg-ink px-[0.55em] py-[0.2em] font-sans text-[0.95em] leading-none font-bold text-sun shadow-md">
+          {badge}
+        </span>
+      )}
       {playerLabel && (
         <span
           className={`absolute -top-[0.85em] left-[0.2em] z-20 rounded-[0.35em] px-[0.55em] py-[0.2em] font-sans text-[0.95em] leading-none font-bold text-white shadow-md ${

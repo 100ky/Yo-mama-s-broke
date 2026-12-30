@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BotController } from './BotController';
+import { LapTracker } from './LapTracker';
 import { MAX_TRACK_MODS } from './makeWay';
 import { createPrng } from './prng';
 import { SimulationWorld } from './SimulationWorld';
@@ -549,6 +550,340 @@ describe('SimulationWorld', () => {
       }
       expect(maxInactive).toBeLessThanOrEqual(1);
       expect(car.heldItem).toBe(firstItem);
+    } finally {
+      world.dispose();
+    }
+  });
+
+  it('gives homing-marble a longer lifetime and tracking range', async () => {
+    const build = buildFromUpgrades(DEFAULT_UPGRADES);
+    const world = await SimulationWorld.create(
+      track,
+      ['shooter', 'target'],
+      7,
+      [build, build],
+    );
+    try {
+      const snap = skipCountdown(world);
+      const internal = world as unknown as {
+        cars: {
+          heldItem: string | null;
+          laps: LapTracker;
+          body: {
+            setTranslation: (
+              v: { x: number; y: number; z: number },
+              w: boolean,
+            ) => void;
+            setLinvel: (
+              v: { x: number; y: number; z: number },
+              w: boolean,
+            ) => void;
+          };
+          yaw: number;
+        }[];
+        hazards: {
+          id: number;
+          kind: string;
+          ownerIndex: number;
+          distance: number;
+          lateral: number;
+          position: { x: number; y: number; z: number };
+          yaw: number;
+          lifeTicks: number;
+          safeTicks: number;
+        }[];
+      };
+      // Place target ~90 m ahead and off-center so old 55 m range would miss
+      const shooterDist = snap.cars[0].progress;
+      const targetIdx =
+        Math.floor((shooterDist + 90) / track.spacing) % track.samples.length;
+      const targetSample = track.samples[targetIdx];
+      const offX = targetSample.x - targetSample.dirZ * 2.5;
+      const offZ = targetSample.z + targetSample.dirX * 2.5;
+      internal.cars[1].body.setTranslation(
+        { x: offX, y: targetSample.y + 0.72, z: offZ },
+        true,
+      );
+      internal.cars[1].body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+      internal.cars[1].laps = new LapTracker(track, offX, offZ);
+      internal.cars[0].heldItem = 'homing-marble';
+
+      // Fire homing marble
+      let after = world.step([
+        { throttle: 0, steer: 0, drift: false, useItem: true },
+        { throttle: 0, steer: 0, drift: false, useItem: false },
+      ]);
+      expect(after.hazards).toHaveLength(1);
+      expect(after.hazards[0].kind).toBe('homing-marble');
+      expect(internal.hazards[0].lifeTicks).toBeGreaterThan(500);
+
+      // Keep target far ahead while checking it tracks toward target's lateral offset
+      const startLateral = internal.hazards[0].lateral;
+      for (let i = 0; i < 40; i += 1) {
+        after = world.step([
+          { throttle: 0, steer: 0, drift: false },
+          { throttle: 0, steer: 0, drift: false },
+        ]);
+      }
+      expect(internal.hazards[0].lateral).not.toBeCloseTo(startLateral, 2);
+
+      // Also verify it stays alive past the old 300-tick lifetime when unblocked
+      internal.cars[1].body.setTranslation({ x: 500, y: 50, z: 500 }, true);
+      for (let i = 0; i < 360; i += 1) {
+        after = world.step([
+          { throttle: 0, steer: 0, drift: false },
+          { throttle: 0, steer: 0, drift: false },
+        ]);
+      }
+      expect(after.hazards.some((h) => h.kind === 'homing-marble')).toBe(true);
+    } finally {
+      world.dispose();
+    }
+  });
+
+  it('rolls shield from item boxes, auto-blocks hits, and can be discarded on demand', async () => {
+    const build = buildFromUpgrades(DEFAULT_UPGRADES);
+    const world = await SimulationWorld.create(track, ['a', 'b'], 9, [
+      build,
+      build,
+    ]);
+    try {
+      const internal = world as unknown as {
+        cars: {
+          id: string;
+          hp: number;
+          damageMask: number;
+          heldItem: string | null;
+          stunTicks: number;
+          laps: { position: { distance: number; lateral: number } };
+          body: { translation: () => { x: number; y: number; z: number } };
+        }[];
+        rollItem: (car: unknown) => string;
+        hazards: {
+          id: number;
+          kind: string;
+          ownerIndex: number;
+          distance: number;
+          lateral: number;
+          position: { x: number; y: number; z: number };
+          yaw: number;
+          lifeTicks: number;
+          safeTicks: number;
+        }[];
+      };
+
+      const rolled = new Set<string>();
+      for (let i = 0; i < 200; i += 1) {
+        rolled.add(internal.rollItem(internal.cars[0]));
+      }
+      expect(rolled.has('shield')).toBe(true);
+      expect(rolled.has('bomb')).toBe(true);
+
+      skipCountdown(world);
+      const defender = internal.cars[0];
+      defender.heldItem = 'shield';
+      const maxHp = build.maxHp;
+      defender.hp = maxHp;
+
+      // Without pressing useItem, an enemy hazard is auto-blocked and consumes shield
+      const defPos = defender.body.translation();
+      internal.hazards.push({
+        id: 999,
+        kind: 'lego',
+        ownerIndex: 1,
+        distance: defender.laps.position.distance,
+        lateral: defender.laps.position.lateral,
+        position: { x: defPos.x, y: defPos.y, z: defPos.z },
+        yaw: 0,
+        lifeTicks: 120,
+        safeTicks: 0,
+      });
+      let snap = world.step([
+        { throttle: 0, steer: 0, drift: false },
+        { throttle: 0, steer: 0, drift: false },
+      ]);
+      expect(snap.hazards).toHaveLength(0);
+      expect(snap.cars[0].heldItem).toBeNull();
+      expect(snap.cars[0].isStunned).toBe(false);
+      expect(snap.cars[0].hp).toBe(maxHp);
+      expect(snap.cars[0].damageMask).toBe(0);
+
+      // A second hit after the shield is gone DOES stun and damage the car
+      const defPos2 = defender.body.translation();
+      internal.hazards.push({
+        id: 1000,
+        kind: 'lego',
+        ownerIndex: 1,
+        distance: defender.laps.position.distance,
+        lateral: defender.laps.position.lateral,
+        position: { x: defPos2.x, y: defPos2.y, z: defPos2.z },
+        yaw: 0,
+        lifeTicks: 120,
+        safeTicks: 0,
+      });
+      snap = world.step([
+        { throttle: 0, steer: 0, drift: false },
+        { throttle: 0, steer: 0, drift: false },
+      ]);
+      expect(snap.hazards).toHaveLength(0);
+      expect(snap.cars[0].isStunned).toBe(true);
+      expect(snap.cars[0].hp).toBeLessThan(maxHp);
+      expect(snap.cars[0].damageMask).not.toBe(0);
+
+      // Pressing useItem while holding shield discards it cleanly (so a new box can be picked up)
+      defender.stunTicks = 0;
+      defender.heldItem = 'shield';
+      snap = world.step([
+        { throttle: 1, steer: 0, drift: false, useItem: true },
+        { throttle: 0, steer: 0, drift: false, useItem: false },
+      ]);
+      expect(snap.cars[0].heldItem).toBeNull();
+      expect(snap.hazards).toHaveLength(0);
+    } finally {
+      world.dispose();
+    }
+  });
+
+  it('detonates bomb to knock back unshielded rivals, break nearby shields, and spare distant cars', async () => {
+    const build = buildFromUpgrades(DEFAULT_UPGRADES);
+    const world = await SimulationWorld.create(
+      track,
+      ['bomber', 'near', 'shielded', 'far'],
+      11,
+      [build, build, build, build],
+    );
+    try {
+      skipCountdown(world);
+      const internal = world as unknown as {
+        cars: {
+          hp: number;
+          damageMask: number;
+          heldItem: string | null;
+          stunTicks: number;
+          body: {
+            translation: () => { x: number; y: number; z: number };
+            linvel: () => { x: number; y: number; z: number };
+            setTranslation: (
+              v: { x: number; y: number; z: number },
+              w: boolean,
+            ) => void;
+            setLinvel: (
+              v: { x: number; y: number; z: number },
+              w: boolean,
+            ) => void;
+          };
+        }[];
+      };
+      const [bomber, near, shielded, far] = internal.cars;
+      const base = bomber.body.translation();
+      near.body.setTranslation({ x: base.x + 6, y: base.y, z: base.z }, true);
+      near.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+      shielded.body.setTranslation(
+        { x: base.x - 6, y: base.y, z: base.z },
+        true,
+      );
+      shielded.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+      shielded.heldItem = 'shield';
+      far.body.setTranslation({ x: base.x + 25, y: base.y, z: base.z }, true);
+      far.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+      bomber.heldItem = 'bomb';
+
+      let snap = world.step([
+        { throttle: 0, steer: 0, drift: false, useItem: true },
+        { throttle: 0, steer: 0, drift: false },
+        { throttle: 0, steer: 0, drift: false },
+        { throttle: 0, steer: 0, drift: false },
+      ]);
+      expect(snap.cars[0].heldItem).toBeNull();
+      expect(snap.hazards.some((h) => h.kind === 'bomb-blast')).toBe(true);
+
+      // Unshielded nearby rival is knocked back, stunned, and damaged
+      expect(near.body.linvel().x).toBeGreaterThan(10);
+      expect(snap.cars[1].isStunned).toBe(true);
+      expect(snap.cars[1].hp).toBeLessThan(build.maxHp);
+      expect(snap.cars[1].damageMask).not.toBe(0);
+
+      // Shielded nearby rival loses only its shield
+      expect(snap.cars[2].heldItem).toBeNull();
+      expect(snap.cars[2].isStunned).toBe(false);
+      expect(snap.cars[2].hp).toBe(build.maxHp);
+      expect(snap.cars[2].damageMask).toBe(0);
+      expect(Math.abs(shielded.body.linvel().x)).toBeLessThan(2);
+
+      // Distant rival is completely unaffected
+      expect(snap.cars[3].isStunned).toBe(false);
+      expect(snap.cars[3].hp).toBe(build.maxHp);
+      expect(snap.cars[3].damageMask).toBe(0);
+
+      // Shockwave ring expires automatically
+      for (let i = 0; i < 30; i += 1) {
+        snap = world.step([
+          { throttle: 0, steer: 0, drift: false },
+          { throttle: 0, steer: 0, drift: false },
+          { throttle: 0, steer: 0, drift: false },
+          { throttle: 0, steer: 0, drift: false },
+        ]);
+      }
+      expect(snap.hazards.some((h) => h.kind === 'bomb-blast')).toBe(false);
+    } finally {
+      world.dispose();
+    }
+  });
+
+  it('awards start turbo only when throttle is pressed during the final countdown window', async () => {
+    const world = await SimulationWorld.create(track, ['timed', 'early'], 5);
+    try {
+      let snap = world.getSnapshot();
+      while (snap.race.countdownTicks > 0) {
+        const timedThrottle = snap.race.countdownTicks <= 30 ? 1 : 0;
+        snap = world.step([
+          { throttle: timedThrottle, steer: 0, drift: false },
+          { throttle: 1, steer: 0, drift: false },
+        ]);
+      }
+      snap = world.step([FULL_THROTTLE, FULL_THROTTLE]);
+      expect(snap.cars[0].isBoosting).toBe(true);
+      expect(snap.cars[1].isBoosting).toBe(false);
+    } finally {
+      world.dispose();
+    }
+  });
+
+  it('biases item box rolls by race position in packs of three or more', async () => {
+    const build = buildFromUpgrades(DEFAULT_UPGRADES);
+    const world = await SimulationWorld.create(
+      track,
+      ['lead', 'mid1', 'mid2', 'last'],
+      13,
+      [build, build, build, build],
+    );
+    try {
+      const internal = world as unknown as {
+        cars: {
+          laps: { progress: number };
+        }[];
+        rollItem: (car: unknown) => string;
+      };
+      internal.cars[0].laps.progress = 200;
+      internal.cars[1].laps.progress = 120;
+      internal.cars[2].laps.progress = 80;
+      internal.cars[3].laps.progress = 0;
+
+      const leadCounts: Record<string, number> = {};
+      const lastCounts: Record<string, number> = {};
+      for (let i = 0; i < 300; i += 1) {
+        const a = internal.rollItem(internal.cars[0]);
+        leadCounts[a] = (leadCounts[a] ?? 0) + 1;
+        const b = internal.rollItem(internal.cars[3]);
+        lastCounts[b] = (lastCounts[b] ?? 0) + 1;
+      }
+
+      expect(leadCounts.shield ?? 0).toBeGreaterThan(lastCounts.shield ?? 0);
+      expect(
+        (lastCounts['homing-marble'] ?? 0) + (lastCounts['spring-boost'] ?? 0),
+      ).toBeGreaterThan(
+        (leadCounts['homing-marble'] ?? 0) + (leadCounts['spring-boost'] ?? 0),
+      );
     } finally {
       world.dispose();
     }

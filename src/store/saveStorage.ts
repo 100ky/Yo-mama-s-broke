@@ -22,6 +22,7 @@ export interface SaveData {
   toy?: string;
   toy2?: string;
   trackId?: string;
+  nickname?: string;
   playerCount?: 1 | 2;
   keyBindings?: PlayerKeyBindings;
   money?: number;
@@ -42,6 +43,7 @@ interface StoredSave {
   toy?: unknown;
   toy2?: unknown;
   trackId?: unknown;
+  nickname?: unknown;
   playerCount?: unknown;
   keyBindings?: unknown;
   money?: unknown;
@@ -64,6 +66,7 @@ function readSave(json: string): SaveData | null {
     toy,
     toy2,
     trackId,
+    nickname,
     playerCount,
     keyBindings,
     money,
@@ -89,6 +92,8 @@ function readSave(json: string): SaveData | null {
   if (isMusicOff === true) save.isMusicOff = true;
   const savedToy2 = asText(toy2);
   if (savedToy2 !== undefined) save.toy2 = savedToy2;
+  const savedNickname = asText(nickname);
+  if (savedNickname !== undefined) save.nickname = savedNickname.slice(0, 16);
   if (playerCount === 1 || playerCount === 2) save.playerCount = playerCount;
   const savedBindings = sanitizeKeyBindings(keyBindings);
   if (savedBindings !== undefined) save.keyBindings = savedBindings;

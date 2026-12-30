@@ -88,3 +88,38 @@ export function lineUpRacers(
     { id: SECOND_PLAYER_CAR_ID, name: secondToy.name, toy: secondToy.kind },
   ];
 }
+
+export interface OnlineRacerInput {
+  readonly id: string;
+  readonly name: string;
+  readonly toy: ToyKind;
+}
+
+/**
+ * Lines up an online race of up to 6 humans, filling any empty grid slots
+ * at the front with bots driving the remaining toys.
+ */
+export function lineUpOnlineRacers(
+  humans: readonly OnlineRacerInput[],
+): readonly RacerDefinition[] {
+  const taken = new Set<ToyKind>();
+  const pickedHumans: RacerDefinition[] = [];
+  for (const human of humans.slice(0, TOYS.length)) {
+    const toy = !taken.has(human.toy)
+      ? human.toy
+      : (TOYS.find(({ kind }) => !taken.has(kind))?.kind ?? TOYS[0].kind);
+    taken.add(toy);
+    pickedHumans.push({ id: human.id, name: human.name, toy });
+  }
+  const botToys = TOYS.filter(({ kind }) => !taken.has(kind));
+  const botSkills = BOTS.slice(BOTS.length - botToys.length);
+  return [
+    ...botToys.map(({ kind, name }, i) => ({
+      id: `bot-${i + 1}`,
+      name,
+      toy: kind,
+      bot: botSkills[i],
+    })),
+    ...pickedHumans,
+  ];
+}

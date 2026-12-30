@@ -20,6 +20,7 @@
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.21.0",
+    "@upstash/redis": "^1.41.1",
     "howler": "^2.2.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

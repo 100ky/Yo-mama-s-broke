@@ -790,6 +790,7 @@ const RECIPES = {
   galop: createTune('galop'),
   sailor: createTune('sailor'),
   mountainKing: createTune('mountainKing'),
+  ragtime: createTune('ragtime'),
 } satisfies Record<string, SoundRecipe>;
 
 export type SoundName = keyof typeof RECIPES;

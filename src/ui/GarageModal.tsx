@@ -84,7 +84,7 @@ export function GarageModal({ isOpen, onClose }: GarageModalProps) {
       role="dialog"
       aria-modal="true"
       aria-label="Dílna"
-      className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-xs"
+      className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-slate-950/82 p-4"
     >
       <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900 p-5 text-slate-100 shadow-2xl">
         <div className="mb-4 flex items-start justify-between gap-3">

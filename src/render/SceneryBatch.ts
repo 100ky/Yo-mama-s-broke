@@ -32,6 +32,7 @@ export class SceneryBatch {
     corners: readonly [Vec3, Vec3, Vec3, Vec3],
     color: THREE.Color,
     uvs = NO_UVS,
+    shades?: readonly [number, number, number, number],
   ): void {
     const [a, b, c] = corners;
     const abX = b.x - a.x;
@@ -47,9 +48,10 @@ export class SceneryBatch {
 
     const first = this.positions.length / 3;
     corners.forEach((corner, i) => {
+      const shade = shades ? shades[i] : 1;
       this.positions.push(corner.x, corner.y, corner.z);
       this.normals.push(nx / size, ny / size, nz / size);
-      this.colors.push(color.r, color.g, color.b);
+      this.colors.push(color.r * shade, color.g * shade, color.b * shade);
       this.uvs.push(...uvs[i]);
     });
     this.indices.push(first, first + 1, first + 2, first, first + 2, first + 3);
@@ -65,7 +67,12 @@ export class SceneryBatch {
     this.addQuad([top[0], top[1], top[2], top[3]], color);
     for (let i = 0; i < 4; i += 1) {
       const next = (i + 1) % 4;
-      this.addQuad([base[i], base[next], top[next], top[i]], color);
+      this.addQuad(
+        [base[i], base[next], top[next], top[i]],
+        color,
+        NO_UVS,
+        [0.9, 0.9, 1, 1],
+      );
     }
   }
 

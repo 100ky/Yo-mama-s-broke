@@ -297,8 +297,10 @@ export class BotController {
       steer = clamp(steer + this.mistakeSide * 0.25, 1);
     }
 
-    // Boosts are the only thing that makes a car too fast for a bend
-    if (car.speed > this.getBendSpeed(car)) throttle = -1;
+    // Boosts are the only thing that makes a car too fast for a bend or chicane
+    if (car.speed > this.getBendSpeed(car) || (dodge && car.isBoosting)) {
+      throttle = -1;
+    }
 
     if (this.rattleTicks > 0) {
       steer = clamp(steer + this.rattleSteer, 1);
@@ -315,7 +317,14 @@ export class BotController {
     const useItem =
       !hasFinished &&
       !car.isStunned &&
-      this.shouldUseItem(cars, car, error, isNearJump);
+      this.shouldUseItem(
+        cars,
+        car,
+        error,
+        isNearJump,
+        dodge !== null,
+        race.totalLaps,
+      );
     return {
       throttle,
       steer,
@@ -359,6 +368,8 @@ export class BotController {
     car: CarSnapshot,
     error: number,
     isNearJump: boolean,
+    hasObstacle: boolean,
+    totalLaps: number,
   ): boolean {
     const item = car.heldItem;
     if (!item) {
@@ -367,20 +378,70 @@ export class BotController {
     }
     this.itemHoldTicks += 1;
 
+    if (item === 'shield') {
+      if (
+        cars.length > 1 &&
+        car.place >= cars.length &&
+        this.itemHoldTicks > 45
+      ) {
+        this.itemHoldTicks = 0;
+        return true;
+      }
+      return false;
+    }
+    if (item === 'bomb') {
+      for (const other of cars) {
+        if (
+          other === car ||
+          other.isHeld ||
+          other.speed < 3 ||
+          other.lapTimesMs.length >= totalLaps
+        ) {
+          continue;
+        }
+        if (
+          Math.hypot(
+            other.position.x - car.position.x,
+            other.position.z - car.position.z,
+          ) <= 12.5 &&
+          Math.abs(other.position.y - car.position.y) <= 4.5
+        ) {
+          this.itemHoldTicks = 0;
+          return true;
+        }
+      }
+      if (
+        cars.length > 1 &&
+        car.place >= cars.length &&
+        this.itemHoldTicks > 240
+      ) {
+        this.itemHoldTicks = 0;
+        return true;
+      }
+      return false;
+    }
     if (item === 'magnet-wrench') {
-      return countBrokenParts(car.damageMask) >= 2 || this.itemHoldTicks > 120;
+      return (
+        !hasObstacle &&
+        (countBrokenParts(car.damageMask) >= 2 || this.itemHoldTicks > 120)
+      );
     }
     if (item === 'spring-boost') {
-      return Math.abs(error) < 0.22 || isNearJump || this.itemHoldTicks > 140;
+      return (
+        !hasObstacle &&
+        (Math.abs(error) < 0.22 || isNearJump || this.itemHoldTicks > 140)
+      );
     }
-    if (item === 'marble' || item === 'homing-marble') {
+    if (item === 'homing-marble') {
       for (const other of cars) {
-        if (other === car || other.isHeld) continue;
+        if (
+          other === car ||
+          other.isHeld ||
+          other.lapTimesMs.length >= totalLaps
+        )
+          continue;
         const ahead = this.wrap(other.progress - car.progress);
-        const aligned =
-          item === 'homing-marble' ||
-          Math.abs(other.lateral - car.lateral) < 2.2;
-        if (ahead >= 4 && ahead <= 45 && aligned) {
+        if (ahead >= 4 && ahead <= 95) {
           this.itemHoldTicks = 0;
           return true;
         }

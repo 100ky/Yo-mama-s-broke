@@ -9,6 +9,7 @@ import {
   PLAYER_CAR_ID,
   type WorldSnapshot,
 } from '../sim/types';
+import { buildFromUpgrades } from '../sim/upgrades';
 import { LocalSession } from './LocalSession';
 
 const track = createTrack({ ...LIVING_ROOM_TRACK, laps: 1 });
@@ -88,7 +89,7 @@ describe('LocalSession', () => {
       const later = play(session, 300);
       expect(later.cars[PLAYER].progress).toBeGreaterThan(progress + 70);
       // With this seed nobody has just knocked the player down
-    }, 2);
+    }, 3);
   });
 
   it('gives the bots another race after a restart', async () => {
@@ -121,7 +122,7 @@ describe('LocalSession', () => {
 
   it('drives two local players independently and hands finished cars to the co-driver', async () => {
     const racers = lineUpRacers('tin-car', 'duck');
-    const session = new LocalSession(track, racers, 3);
+    const session = new LocalSession(track, racers, 4);
     await session.init();
     try {
       const p1Bot = new BotController(track, { pace: 27, lane: 0 }, 1, 4, 4);
@@ -148,5 +149,18 @@ describe('LocalSession', () => {
     } finally {
       session.dispose();
     }
+  });
+
+  it('applies updated builds on restart without recreating the session', async () => {
+    await withSession((session) => {
+      const initialMaxHp = session.getCurrentSnapshot().cars[PLAYER].maxHp;
+      const upgraded = buildFromUpgrades({ sturdy: 4, spring: 0, wheels: 0 });
+      expect(upgraded.maxHp).toBeGreaterThan(initialMaxHp);
+      session.setBuilds(TOY_RACERS.map(() => upgraded));
+      session.restart();
+      const restartedCar = session.getCurrentSnapshot().cars[PLAYER];
+      expect(restartedCar.maxHp).toBe(upgraded.maxHp);
+      expect(restartedCar.hp).toBe(upgraded.maxHp);
+    });
   });
 });

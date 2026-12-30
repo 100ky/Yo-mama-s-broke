@@ -70,6 +70,7 @@ export class ChaseCamera {
   private readonly lookAt = new THREE.Vector3();
   private readonly tourLookAt = new THREE.Vector3();
   private pitch = 0;
+  private shake = 0;
   /** Time since the camera last turned to the children in the menu [s]. */
   private tourTime = 0;
   private time = 0;
@@ -83,7 +84,14 @@ export class ChaseCamera {
   /** The next frame jumps right to its place; the menu begins with the children. */
   cut(): void {
     this.needsCut = true;
+    this.shake = 0;
     this.showToy();
+  }
+
+  /** Adds a brief damped camera shake (impacts, bomb blasts, spin-outs). */
+  addShake(amount: number): void {
+    if (amount <= 0) return;
+    this.shake = Math.min(0.65, this.shake + amount);
   }
 
   /** The menu goes on with the children, who hold the picked toy. */
@@ -132,6 +140,14 @@ export class ChaseCamera {
       this.needsCut ? 1 : approach(FOLLOW_RATE, dt),
     );
     this.needsCut = false;
+    if (this.shake > 0.005) {
+      this.time += dt;
+      this.camera.position.x += Math.sin(this.time * 47) * this.shake * 0.45;
+      this.camera.position.y += Math.cos(this.time * 53) * this.shake * 0.35;
+      this.shake *= Math.exp(-9 * dt);
+    } else {
+      this.shake = 0;
+    }
 
     this.lookAt.set(
       position.x - sinYaw * LOOK_AHEAD * cos,

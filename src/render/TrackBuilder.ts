@@ -39,10 +39,10 @@ const CREAM = new THREE.Color(0xf1e6c8);
 const RED = new THREE.Color(0xc23a2c);
 const BLACK = new THREE.Color(0x2a2624);
 const RULER = new THREE.Color(0xe3b04b);
-const DECK = new THREE.Color(0x3b3c42);
+const DECK = new THREE.Color(0x35373d);
 const ARROW = new THREE.Color(0xf2b632);
-const BARE_WOOD = [0xd9b27c, 0xcfa56d, 0xe0bd8a].map((c) => new THREE.Color(c));
-const PAINTED_WOOD = [0xb9412f, 0xd9a032, 0x3f7486, 0x5e8a4c].map(
+const BARE_WOOD = [0xdcb886, 0xd2aa76, 0xe3c394].map((c) => new THREE.Color(c));
+const PAINTED_WOOD = [0xb85242, 0xd6a648, 0x4e7c8a, 0x688c58].map(
   (c) => new THREE.Color(c),
 );
 
@@ -448,7 +448,7 @@ export class TrackBuilder {
         const isWarning = from.curvature * side < -1 / WARNING_BEND_RADIUS;
         const warning = i % 2 === 0 ? RED : CREAM;
         const wood = this.pick(
-          this.prng.next() < 0.35 ? PAINTED_WOOD : BARE_WOOD,
+          this.prng.next() < 0.15 ? PAINTED_WOOD : BARE_WOOD,
         );
         const left = Math.min(side * near, side * far);
         const right = Math.max(side * near, side * far);

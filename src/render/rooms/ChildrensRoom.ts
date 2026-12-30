@@ -54,6 +54,7 @@ import {
   addFloor,
   addWall,
   FLOOR_Y,
+  type KeepOutZone,
   type Range,
   Room,
   type RoomLighting,
@@ -165,6 +166,10 @@ const LOOKOUTS: readonly Lookout[] = [
 export class ChildrensRoom extends Room {
   readonly lookouts = LOOKOUTS;
   override readonly partitions = PARTITIONS;
+  override readonly keepOut: readonly KeepOutZone[] = [
+    { x: [-27.5, 27.5], z: [-18.5, 18.5] },
+    BATHTUB,
+  ];
   private readonly prng = createPrng(27);
   private readonly aquarium = new Aquarium();
   private readonly bathFoam = new BathFoam();
@@ -261,6 +266,26 @@ export class ChildrensRoom extends Room {
       view,
       new THREE.MeshBasicMaterial({ vertexColors: true }),
     );
+
+    const beams = new SceneryBatch();
+    const beamTint = color(0xfff0c8);
+    for (const [z0, z1, dz] of [
+      [-10, 4, -4],
+      [6, 22, -4],
+    ] as const) {
+      beams.addQuad(
+        [
+          { x: EAST - 0.5, y: 64, z: z0 },
+          { x: EAST - 0.5, y: 64, z: z1 },
+          { x: EAST - 48, y: 8, z: z1 + dz },
+          { x: EAST - 48, y: 8, z: z0 + dz },
+        ],
+        beamTint,
+        undefined,
+        [1, 1, 0, 0],
+      );
+    }
+    this.addSunbeams(beams);
   }
 
   /** Two beds above each other along the north wall. */

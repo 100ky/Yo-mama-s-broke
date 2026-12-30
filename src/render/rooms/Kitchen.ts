@@ -34,6 +34,7 @@ import {
   addWall,
   CEILING,
   FLOOR_Y,
+  type KeepOutZone,
   Room,
   type RoomLighting,
   WHITE,
@@ -139,6 +140,7 @@ const LOOKOUTS: readonly Lookout[] = [
 /** Grandma's kitchen and dark flickering pantry around SNACK_TRACK. */
 export class Kitchen extends Room {
   readonly lookouts = LOOKOUTS;
+  override readonly keepOut: readonly KeepOutZone[] = [COUNTER, TABLE, BENCH];
   private readonly prng = createPrng(14);
   private readonly pantryLights: readonly THREE.PointLight[];
   private readonly bulbMaterial: THREE.MeshBasicMaterial;
@@ -386,6 +388,26 @@ export class Kitchen extends Room {
       view,
       new THREE.MeshBasicMaterial({ vertexColors: true }),
     );
+
+    const beams = new SceneryBatch();
+    const beamTint = color(0xffe8b5);
+    for (const [z0, z1, dz] of [
+      [4, 18, 6],
+      [18, 34, 6],
+    ] as const) {
+      beams.addQuad(
+        [
+          { x: WEST + 0.5, y: 66, z: z0 },
+          { x: WEST + 0.5, y: 66, z: z1 },
+          { x: WEST + 46, y: 14, z: z1 + dz },
+          { x: WEST + 46, y: 14, z: z0 + dz },
+        ],
+        beamTint,
+        undefined,
+        [1, 1, 0, 0],
+      );
+    }
+    this.addSunbeams(beams);
   }
 
   /** Checked cloth that hangs over all edges of the table. */

@@ -134,7 +134,10 @@ export class RaceMixer {
   private waterY = Number.NEGATIVE_INFINITY;
   private presence = 0;
 
-  constructor(racers: readonly RacerDefinition[]) {
+  constructor(
+    racers: readonly RacerDefinition[],
+    listenerIds?: readonly string[],
+  ) {
     const createLoop = (sound: SoundName): PlayedSound => ({
       sound,
       volume: 0,
@@ -142,7 +145,15 @@ export class RaceMixer {
       pan: 0,
     });
     this.toys = racers.map(({ toy }) => toy);
-    this.playerIndices = racers.flatMap(({ bot }, i) => (bot ? [] : [i]));
+    const resolvedIndices = listenerIds
+      ? racers.flatMap(({ id }, i) => (listenerIds.includes(id) ? [i] : []))
+      : racers.flatMap(({ bot }, i) => (bot ? [] : [i]));
+    this.playerIndices =
+      resolvedIndices.length > 0
+        ? resolvedIndices
+        : racers.length > 0
+          ? [racers.length - 1]
+          : [];
     this.driving = this.toys.map((toy) => createLoop(DRIVING_SOUNDS[toy]));
     this.skid = createLoop('skid');
     this.scrape = createLoop('scrape');
@@ -247,7 +258,12 @@ export class RaceMixer {
           this.hits.push({ sound: 'pickup', volume: 1, rate: 1, pan: 0 });
         }
       } else if (prevItem !== null && car.heldItem === null && !car.isStunned) {
-        this.hits.push({ sound: 'shoot', volume: loudness, rate: 1, pan });
+        this.hits.push({
+          sound: prevItem === 'shield' ? 'repair' : 'shoot',
+          volume: loudness,
+          rate: 1,
+          pan,
+        });
       }
 
       this.wereBoosting[i] = car.isBoosting;

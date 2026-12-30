@@ -231,9 +231,74 @@ export const AQUARIUM_TRACK: TrackDefinition = {
   ],
 };
 
+/**
+ * Up a plank ramp onto grandpa's workbench, leaping over dusty steamer trunks
+ * onto a high wooden catwalk and diving down into the dark eaves of the attic.
+ */
+export const ATTIC_TRACK: TrackDefinition = {
+  id: 'attic',
+  name: 'Půda',
+  note: 'Přes dědův ponk, skokem přes kufry a pod tmavý krov',
+  laps: 3,
+  roadHalfWidth: 5.5,
+  corners: [
+    { x: 24, z: 54 },
+    { x: -78, z: 54, radius: 16 },
+    // Reach full workbench height right before crossing its front edge (z = -36)
+    { x: -78, z: -32, y: 18 },
+    { x: -78, z: -52, y: 18, radius: 15 },
+    { x: -34, z: -52, y: 18 },
+    { x: -16, z: -52, y: 18 },
+    { x: -2, z: -52, y: 20.5, jump: true },
+    { x: 10, z: -52, y: 18.8 },
+    { x: 24, z: -52, y: 18 },
+    { x: 64, z: -52, y: 18, boost: true },
+    { x: 132, z: -52, y: 18, radius: 16 },
+    { x: 132, z: 14, y: 0, radius: 15 },
+    { x: 74, z: 14, y: 0, radius: 14 },
+    { x: 74, z: 54, y: 0, radius: 15 },
+    { x: 50, z: 54, y: 0 },
+  ],
+  obstacles: [
+    {
+      x: -50,
+      z: -54.4,
+      halfWidth: 1.3,
+      halfDepth: 1.15,
+      height: 2.4,
+      kind: 'shoe-box',
+    },
+    {
+      x: 92,
+      z: -49.6,
+      halfWidth: 1.15,
+      halfDepth: 1.15,
+      height: 3.4,
+      kind: 'tin-can',
+    },
+    {
+      x: 106,
+      z: 16.4,
+      halfWidth: 1.35,
+      halfDepth: 1.45,
+      height: 3.2,
+      kind: 'flour-sack',
+    },
+    {
+      x: -24,
+      z: 51.6,
+      halfWidth: 1.5,
+      halfDepth: 1,
+      height: 3.6,
+      kind: 'alarm-clock',
+    },
+  ],
+};
+
 /** In the order of the menu; the first one is picked at the beginning. */
 export const TRACKS: readonly TrackDefinition[] = [
   SNACK_TRACK,
   AQUARIUM_TRACK,
   LIVING_ROOM_TRACK,
+  ATTIC_TRACK,
 ];

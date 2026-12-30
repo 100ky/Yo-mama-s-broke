@@ -64,7 +64,7 @@ describe('BotController', () => {
   });
 
   it('chases whichever human rival is leading', async () => {
-    const world = await SimulationWorld.create(track, ['p1', 'p2', 'bot']);
+    const world = await SimulationWorld.create(track, ['p1', 'p2', 'bot'], 4);
     try {
       const bot = new BotController(track, { pace: 24, lane: 0 }, 5, 2, [0, 1]);
       let latest = world.getSnapshot();
@@ -143,7 +143,7 @@ describe('BotController', () => {
   });
 
   it('an aggressive bot shoves into a nearby moving rival', async () => {
-    const world = await SimulationWorld.create(track, ['rival', 'bot']);
+    const world = await SimulationWorld.create(track, ['rival', 'bot'], 3);
     let maxRivalImpact = 0;
     try {
       const rival = new BotController(

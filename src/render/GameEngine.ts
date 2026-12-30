@@ -2,6 +2,7 @@ import type Stats from 'stats-gl';
 import * as THREE from 'three';
 import type { AudioManager } from '../audio/AudioManager';
 import type { InputManager } from '../input/InputManager';
+import type { SessionDriver } from '../session/SessionDriver';
 import { getStandings } from '../sim/standings';
 import type { TrackDefinition } from '../sim/track';
 import {
@@ -27,7 +28,7 @@ const SHADOW_TEXEL = (SHADOW_HALF_EXTENT * 2) / SHADOW_MAP_SIZE;
 const SHADOW_LEAD = 22;
 /** High enough above the furniture, steep enough to keep the start sunlit. */
 const SUN_OFFSET = new THREE.Vector3(72, 120, 30);
-const CLEAR_HAZE = new THREE.Fog(0xd2b98e, 60, 420);
+const CLEAR_HAZE = new THREE.Fog(0xd8c7aa, 75, 420);
 /** Nobody sees any further, not even in clear air [m]. */
 const MAX_REACH = 300;
 const MAX_DPR_TOUCH = 1.5;
@@ -98,6 +99,7 @@ export class GameEngine {
   ];
   private readonly roomLighting: RoomLighting;
   private stage: Stage;
+  private activeOnlineSession: SessionDriver | null = null;
   private pickedTrack: TrackDefinition | null = null;
   private racers = useGameStore.getState().racers;
   private upgrades = useGameStore.getState().upgrades;
@@ -164,6 +166,8 @@ export class GameEngine {
     this.renderer.shadowMap.autoUpdate = false;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.AgXToneMapping;
+    this.renderer.toneMappingExposure = 0.94;
     host.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
@@ -188,6 +192,9 @@ export class GameEngine {
     shadow.camera.right = SHADOW_HALF_EXTENT;
     shadow.camera.top = SHADOW_HALF_EXTENT;
     shadow.camera.bottom = -SHADOW_HALF_EXTENT;
+    shadow.bias = -0.0005;
+    shadow.normalBias = 0.08;
+    shadow.radius = 2.5;
     this.shadows = [shadow, shadow.clone()];
     this.scene.add(this.sunLight, this.sunLight.target);
     this.roomLighting = {
@@ -213,9 +220,9 @@ export class GameEngine {
     this.handleVisibilityChange = () => {
       if (document.hidden) {
         this.stopLoop();
-        // Nobody should come back to a race that is already moving
-        const { phase, togglePause } = useGameStore.getState();
-        if (phase === 'racing') togglePause();
+        // Nobody should come back to an offline race that is already moving
+        const { phase, online, togglePause } = useGameStore.getState();
+        if (phase === 'racing' && online === null) togglePause();
       } else if (this.initialized && !this.disposed) {
         this.lastFrameTimeMs = performance.now();
         this.quality.warmUp(this.lastFrameTimeMs);
@@ -230,9 +237,17 @@ export class GameEngine {
   /** Builds the picked track; the race on it can start a moment later. */
   private createStage(): Stage {
     const state = useGameStore.getState();
-    const { track, racers } = state;
+    const { track, racers, online } = state;
     const racerUpgrades = racers.map(({ id }) => getRacerUpgrades(state, id));
-    const stage = new Stage(track, racers, racerUpgrades);
+    const stage = new Stage(
+      track,
+      racers,
+      racerUpgrades,
+      online?.session,
+      online ? [online.playerId] : undefined,
+      online !== null,
+    );
+    this.activeOnlineSession = online?.session ?? null;
     this.scene.add(stage.root);
     this.haze.color.copy(CLEAR_HAZE.color);
     this.haze.near = CLEAR_HAZE.near;
@@ -318,16 +333,35 @@ export class GameEngine {
       playerCount,
       keyBindings,
       lastPickedPlayer,
+      online,
     } = state;
     this.inputManager.setBindings(keyBindings);
     const clampedDt = Math.min(rawDtSec, MAX_FRAME_DT);
+
+    const onlineSession = online?.session ?? null;
+    if (onlineSession !== this.activeOnlineSession) {
+      this.upgrades = upgrades;
+      this.p2Upgrades = p2Upgrades;
+      this.botEconomies = botEconomies;
+      this.racers = racers;
+      this.pickedTrack = track;
+      this.raceId = raceId;
+      this.accumulator = 0;
+      this.reportedLaps = 0;
+      this.reportedSecondLaps = 0;
+      this.reportedFinishers = 0;
+      this.rescuedCarIds.clear();
+      this.stage.dispose();
+      this.stage = this.createStage();
+      this.checkpointLeaders = this.stage.track.checkpoints.map(() => null);
+      void this.stage.init();
+      return;
+    }
 
     const upgradesChanged =
       upgrades !== this.upgrades ||
       p2Upgrades !== this.p2Upgrades ||
       botEconomies !== this.botEconomies;
-    const canRebuildForUpgrades =
-      phase === 'menu' || phase === 'building' || raceId !== this.raceId;
 
     if (track !== this.stage.definition) {
       // Building a stage blocks the page, so the menu shows the pick first
@@ -341,13 +375,13 @@ export class GameEngine {
       this.stage = this.createStage();
       this.chase.showTrack();
       void this.stage.init();
-    } else if (upgradesChanged && canRebuildForUpgrades) {
+    } else if (upgradesChanged) {
       this.upgrades = upgrades;
       this.p2Upgrades = p2Upgrades;
       this.botEconomies = botEconomies;
-      this.stage.dispose();
-      this.stage = this.createStage();
-      void this.stage.init();
+      this.stage.updateUpgrades(
+        racers.map(({ id }) => getRacerUpgrades(state, id)),
+      );
     }
     if (racers !== this.racers) {
       const nextSlotKey = racers.map(({ id }) => id).join(',');
@@ -395,7 +429,7 @@ export class GameEngine {
       while (this.accumulator >= FIXED_DT) {
         const inputs = this.inputManager.sampleCommands(
           stage.session.getTick(),
-          playerCount,
+          online ? 1 : playerCount,
         );
         const stepSnapshot = stage.session.step(inputs);
         this.trackRoundBonuses(stepSnapshot);
@@ -427,6 +461,7 @@ export class GameEngine {
         snapshot.cars[stage.playerIndex].isBoosting,
         clampedDt,
         true,
+        stage.consumeShake(0),
       );
       this.renderSplitView(
         second,
@@ -435,6 +470,7 @@ export class GameEngine {
         secondIdx !== undefined && snapshot.cars[secondIdx].isBoosting,
         clampedDt,
         false,
+        stage.consumeShake(1),
       );
       this.sunLight.shadow = this.shadows[0];
     } else {
@@ -458,6 +494,7 @@ export class GameEngine {
           const ticks = snapshot.tick + this.accumulator / FIXED_DT;
           this.chase.intro(stage.track, ticks / PLACING_TICKS);
         } else {
+          this.chase.addShake(stage.consumeShake(0));
           this.chase.follow(
             player,
             clampedDt,
@@ -506,11 +543,13 @@ export class GameEngine {
     isBoosting: boolean,
     dt: number,
     isFirst: boolean,
+    shake = 0,
   ): void {
     const { camera } = chase;
     const shadow = this.shadows[isFirst ? 0 : 1];
     this.sunLight.shadow = shadow;
     this.setCameraAspect(camera, width / height);
+    chase.addShake(shake);
     chase.follow(toy, dt, isBoosting);
 
     const isOnTurn = this.frameCount % 2 === (isFirst ? 0 : 1);
@@ -742,6 +781,15 @@ export class GameEngine {
       hp: car.hp,
       maxHp: car.maxHp,
       wear: car.wear,
+      liveRacers: cars.map((item) => ({
+        id: item.id,
+        place: item.place,
+        lap: Math.min(item.lapTimesMs.length + 1, race.totalLaps),
+        x: item.position.x,
+        z: item.position.z,
+        hasShield: item.heldItem === 'shield',
+        isFinished: item.lapTimesMs.length >= race.totalLaps,
+      })),
       ...(secondCar && {
         p2SpeedKmh: Math.round(secondCar.speed * 3.6),
         p2IsDrifting: secondCar.isDrifting,

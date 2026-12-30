@@ -9,7 +9,9 @@ interface TouchControlsProps {
 
 export function TouchControls({ inputManager }: TouchControlsProps) {
   const phase = useGameStore((s) => s.phase);
-  const hasItem = useGameStore((s) => s.heldItem !== null);
+  const heldItem = useGameStore((s) => s.heldItem);
+  const isShield = heldItem === 'shield';
+  const hasItem = heldItem !== null && !isShield;
   const activePointers = useRef<Map<number, TouchAction>>(new Map());
 
   // Buttons that disappear under a finger never get their pointerup, so let go
@@ -64,13 +66,15 @@ export function TouchControls({ inputManager }: TouchControlsProps) {
         <button
           type="button"
           className={`${baseButton} text-[11px] ${
-            hasItem
-              ? 'border-amber-300 bg-amber-500/80 text-slate-950'
-              : 'border-white/15 opacity-55'
+            isShield
+              ? 'border-sky-300 bg-sky-500/75 text-slate-950'
+              : hasItem
+                ? 'border-amber-300 bg-amber-500/80 text-slate-950'
+                : 'border-white/15 opacity-55'
           }`}
           {...bindAction('item')}
         >
-          ZBRAŇ
+          {isShield ? 'ZAHODIT' : 'ZBRAŇ'}
         </button>
         <button
           type="button"

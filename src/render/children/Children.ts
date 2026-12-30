@@ -7,6 +7,7 @@ import {
   type WorldSnapshot,
 } from '../../sim/types';
 import type { CarVisualRig } from '../CarVisualRig';
+import type { KeepOutZone } from '../rooms/Room';
 import {
   type Arm,
   type Grip,
@@ -193,6 +194,7 @@ export class Children {
     rigs: readonly CarVisualRig[],
     lookouts: readonly Lookout[],
     playerIndices: number | readonly number[],
+    keepOut: readonly KeepOutZone[] = [],
   ) {
     this.root.name = 'children_root';
     this.track = track;
@@ -233,7 +235,7 @@ export class Children {
         slot,
       };
     });
-    this.rescuers = rigs.map((_, i) => new Rescuer(i));
+    this.rescuers = rigs.map((_, i) => new Rescuer(i, track, keepOut));
     const helpers = this.helpers.map(({ child }) => child);
     for (const { mesh } of [boy, girl, ...helpers, ...this.rescuers]) {
       this.root.add(mesh);

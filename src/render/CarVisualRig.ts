@@ -56,6 +56,7 @@ export abstract class CarVisualRig {
   private readonly detachableParts: THREE.Mesh[] = [];
   private readonly casters: THREE.Mesh[] = [];
   private upgradeMesh: THREE.Mesh | null = null;
+  private lastUpgradeKey = '0,0,0';
   private lastDamageMask = 0;
   private rattleTime = 0;
   private readonly debrisVelocity: Vec3 = { x: 0, y: 0, z: 0 };
@@ -72,6 +73,14 @@ export abstract class CarVisualRig {
     // The haze would add its colour to the light
     fog: false,
   });
+  private readonly shieldMaterial = new THREE.MeshBasicMaterial({
+    color: 0x38bdf8,
+    transparent: true,
+    opacity: 0.24,
+    depthWrite: false,
+    fog: false,
+  });
+  private readonly shieldBubble: THREE.Mesh;
   private readonly ownedGeometries: THREE.BufferGeometry[] = [];
   private readonly nextUp = new THREE.Vector3();
   private readonly right = new THREE.Vector3();
@@ -86,6 +95,20 @@ export abstract class CarVisualRig {
     this.root.name = 'car_root';
     this.bodyTilt.name = 'car_body_tilt';
     this.root.add(this.bodyTilt);
+    const shieldGeometry = new THREE.SphereGeometry(
+      1.55,
+      16,
+      10,
+      0,
+      Math.PI * 2,
+      0,
+      Math.PI * 0.5,
+    ).translate(0, 0.05, 0);
+    this.shieldBubble = new THREE.Mesh(shieldGeometry, this.shieldMaterial);
+    this.shieldBubble.name = 'shield_bubble';
+    this.shieldBubble.renderOrder = 2;
+    this.shieldBubble.visible = false;
+    this.bodyTilt.add(this.shieldBubble);
   }
 
   /** Registers a mesh as detachable (bits 0..3 of CarSnapshot.damageMask). */
@@ -96,6 +119,7 @@ export abstract class CarVisualRig {
   /** Restores all detached parts (used when restarting or showing in menu). */
   resetDamage(): void {
     this.lastDamageMask = 0;
+    this.shieldBubble.visible = false;
     for (const part of this.detachableParts) {
       part.visible = true;
     }
@@ -103,6 +127,9 @@ export abstract class CarVisualRig {
 
   /** Attaches batched 3D upgrade visuals matching the racer's current levels. */
   applyUpgrades(levels: UpgradeLevels): void {
+    const key = `${levels.sturdy},${levels.spring},${levels.wheels}`;
+    if (key === this.lastUpgradeKey) return;
+    this.lastUpgradeKey = key;
     if (this.upgradeMesh) {
       this.upgradeMesh.removeFromParent();
       this.upgradeMesh.geometry.dispose();
@@ -222,6 +249,12 @@ export abstract class CarVisualRig {
     }
 
     const driven = prev.progress + (curr.progress - prev.progress) * alpha;
+    const hasShield = curr.heldItem === 'shield' && !curr.isHeld;
+    this.shieldBubble.visible = hasShield;
+    if (hasShield) {
+      this.shieldMaterial.opacity =
+        0.18 + 0.08 * Math.sin(this.rattleTime * 5.5);
+    }
     this.run(driven, curr, dt);
   }
 
@@ -296,5 +329,7 @@ export abstract class CarVisualRig {
     if (this.material.map) disposeTexture(this.material.map);
     this.material.dispose();
     this.lightMaterial.dispose();
+    this.shieldBubble.geometry.dispose();
+    this.shieldMaterial.dispose();
   }
 }

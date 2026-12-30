@@ -1,7 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
+import { onlineController } from '../net/OnlineController';
+import { TRACKS } from '../sim/tracks';
 import { PLAYER_CAR_ID, SECOND_PLAYER_CAR_ID } from '../sim/types';
 import { UPGRADE_STAT_LABELS } from '../sim/upgrades';
-import { getBestLapMs, useGameStore } from '../store/gameStore';
+import {
+  getBestLapMs,
+  getLocalPlayerId,
+  useGameStore,
+} from '../store/gameStore';
 import { formatTime } from './formatTime';
 import { GarageModal } from './GarageModal';
 
@@ -9,7 +15,9 @@ import { GarageModal } from './GarageModal';
 export function RaceResults() {
   const gameMode = useGameStore((s) => s.gameMode);
   const makeWay = useGameStore((s) => s.makeWay);
+  const cup = useGameStore((s) => s.cup);
   const trackName = useGameStore((s) => s.track.name);
+  const online = useGameStore((s) => s.online);
   const playerCount = useGameStore((s) => s.playerCount);
   const racers = useGameStore((s) => s.racers);
   const standings = useGameStore((s) => s.standings);
@@ -25,6 +33,7 @@ export function RaceResults() {
   const lastBotBought = useGameStore((s) => s.lastBotBought);
   const startRace = useGameStore((s) => s.startRace);
   const nextMakeWayRound = useGameStore((s) => s.nextMakeWayRound);
+  const nextCupRace = useGameStore((s) => s.nextCupRace);
   const returnToMenu = useGameStore((s) => s.returnToMenu);
   const againRef = useRef<HTMLButtonElement | null>(null);
   const [isGarageOpen, setIsGarageOpen] = useState(false);
@@ -33,8 +42,10 @@ export function RaceResults() {
     againRef.current?.focus();
   }, []);
 
-  const isTwoPlayers = playerCount === 2;
-  const p1Place = standings.findIndex(({ id }) => id === PLAYER_CAR_ID) + 1;
+  const isOnline = online !== null;
+  const isTwoPlayers = !isOnline && playerCount === 2;
+  const localId = getLocalPlayerId({ online });
+  const p1Place = standings.findIndex(({ id }) => id === localId) + 1;
   const p2Place =
     standings.findIndex(({ id }) => id === SECOND_PLAYER_CAR_ID) + 1;
   const racerName = (id: string) =>
@@ -235,6 +246,170 @@ export function RaceResults() {
     );
   }
 
+  if (gameMode === 'cup' && cup) {
+    const hasWinner = cup.winnerId !== null;
+    const winnerLabel = cup.winnerId ? labelFor(cup.winnerId) : null;
+    const nextTrack = TRACKS[cup.raceIndex + 1];
+    const entryById = new Map(cup.lastRace.map((entry) => [entry.id, entry]));
+    const medals = ['🥇', '🥈', '🥉'] as const;
+
+    return (
+      <section
+        aria-label="Výsledky šampionátu"
+        className="p-safe absolute inset-0 flex items-center justify-center gap-6 bg-slate-950/60 portrait:flex-col"
+      >
+        <div className="receipt relative w-full max-w-md bg-zinc-50 px-6 py-5 font-mono text-sm text-zinc-800">
+          <h2 className="text-center text-base font-bold">
+            Šampionát · závod {cup.raceIndex + 1}/{cup.totalRaces}
+          </h2>
+          <p className="text-center text-xs text-zinc-600">Trať {trackName}</p>
+
+          {hasWinner && winnerLabel && (
+            <div className="mt-2 rounded-lg border-2 border-amber-500 bg-amber-100 px-3 py-2 text-center font-sans text-amber-900">
+              <p className="text-sm font-black">
+                🏆 Vítěz šampionátu: {winnerLabel}!
+              </p>
+              <div className="mt-1.5 grid grid-cols-3 gap-1.5 text-xs">
+                {cup.cupOrder.slice(0, 3).map((id, idx) => (
+                  <div
+                    key={id}
+                    className="rounded bg-white/75 px-1.5 py-1 font-bold"
+                  >
+                    <p aria-hidden="true" className="text-base leading-none">
+                      {medals[idx]}
+                    </p>
+                    <p className="mt-0.5 truncate">{labelFor(id)}</p>
+                    <p className="text-[11px] text-amber-800 tabular-nums">
+                      {cup.scores[id] ?? 0} b.
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <ol className="mt-3 space-y-2 border-t border-dashed border-zinc-400 pt-3">
+            {cup.cupOrder.map((id, idx) => {
+              const entry = entryById.get(id);
+              const total = cup.scores[id] ?? 0;
+              const isHuman =
+                id === PLAYER_CAR_ID ||
+                (isTwoPlayers && id === SECOND_PLAYER_CAR_ID);
+              const botPayout = lastBotPayouts[id];
+              const botBoughtText = formatBought(id);
+              return (
+                <li key={id} className={isHuman ? 'font-bold' : ''}>
+                  <div className="flex items-baseline justify-between gap-2 tabular-nums">
+                    <span className="truncate">
+                      {idx + 1}. {labelFor(id)}
+                    </span>
+                    <span className="shrink-0">
+                      {total} b.{' '}
+                      {entry && entry.racePoints > 0 && (
+                        <span className="text-emerald-700">
+                          (+{entry.racePoints})
+                        </span>
+                      )}
+                    </span>
+                  </div>
+                  {(entry || botPayout !== undefined) && (
+                    <div className="mt-0.5 flex flex-wrap gap-1 font-sans text-[10px] font-bold">
+                      {entry && (
+                        <span className="rounded bg-zinc-200 px-1.5 py-0.5 text-zinc-800">
+                          {entry.place}. v závodě
+                        </span>
+                      )}
+                      {!isHuman && botPayout !== undefined && (
+                        <span className="rounded bg-sky-100 px-1.5 py-0.5 text-sky-900">
+                          +{botPayout} Kč
+                          {botBoughtText ? ` · 🛒 ${botBoughtText}` : ''}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+
+          <div className="mt-3 border-t border-dashed border-zinc-400 pt-2 tabular-nums">
+            {isTwoPlayers ? (
+              <>
+                <p className="flex justify-between font-bold text-emerald-700">
+                  <span>Hráč 1</span>
+                  <span>
+                    +{cup.racePayout + cup.cupBonus} Kč ({money} Kč)
+                  </span>
+                </p>
+                <p className="flex justify-between font-bold text-sky-700">
+                  <span>Hráč 2</span>
+                  <span>
+                    +{cup.p2RacePayout + cup.p2CupBonus} Kč ({p2Money} Kč)
+                  </span>
+                </p>
+                {(cup.cupBonus > 0 || cup.p2CupBonus > 0) && (
+                  <p className="mt-0.5 text-[11px] text-amber-700">
+                    Z toho bonus za šampionát: 1P +{cup.cupBonus} · 2P +
+                    {cup.p2CupBonus} Kč
+                  </p>
+                )}
+              </>
+            ) : (
+              <>
+                <p className="flex justify-between font-bold text-emerald-700">
+                  <span>Za závod</span>
+                  <span>+{cup.racePayout} Kč</span>
+                </p>
+                {cup.cupBonus > 0 && (
+                  <p className="flex justify-between font-bold text-amber-700">
+                    <span>Bonus za šampionát</span>
+                    <span>+{cup.cupBonus} Kč</span>
+                  </p>
+                )}
+                <p className="flex justify-between text-xs text-zinc-600">
+                  <span>Kasa celkem</span>
+                  <span>{money} Kč</span>
+                </p>
+              </>
+            )}
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-3 portrait:flex-row">
+          <button
+            ref={againRef}
+            type="button"
+            onClick={hasWinner ? startRace : nextCupRace}
+            className="min-h-12 cursor-pointer rounded-xl bg-emerald-500 px-6 font-bold text-slate-950 active:bg-emerald-400"
+          >
+            {hasWinner
+              ? 'Nový šampionát'
+              : `Další: ${nextTrack?.name ?? 'závod'} →`}
+          </button>
+          <button
+            type="button"
+            onClick={() => setIsGarageOpen(true)}
+            className="min-h-12 cursor-pointer rounded-xl bg-amber-400 px-6 font-bold text-slate-950 active:bg-amber-300"
+          >
+            {garageLabel}
+          </button>
+          <button
+            type="button"
+            onClick={returnToMenu}
+            className="min-h-12 cursor-pointer rounded-xl bg-slate-800 px-6 font-semibold text-white active:bg-slate-600"
+          >
+            Menu
+          </button>
+        </div>
+
+        <GarageModal
+          isOpen={isGarageOpen}
+          onClose={() => setIsGarageOpen(false)}
+        />
+      </section>
+    );
+  }
+
   return (
     <section
       aria-label="Výsledky závodu"
@@ -246,15 +421,19 @@ export function RaceResults() {
 
         <ol className="mt-2 border-t border-dashed border-zinc-400 pt-2">
           {standings.map(({ id, totalMs }, i) => {
-            const isP1 = id === PLAYER_CAR_ID;
+            const isP1 = id === localId;
             const isP2 = isTwoPlayers && id === SECOND_PLAYER_CAR_ID;
-            const label = isP1
-              ? isTwoPlayers
-                ? `Hráč 1 · ${racerName(id)}`
-                : 'Ty'
-              : isP2
-                ? `Hráč 2 · ${racerName(id)}`
-                : racerName(id);
+            const label = isOnline
+              ? isP1
+                ? `${racerName(id)} · Ty`
+                : racerName(id)
+              : isP1
+                ? isTwoPlayers
+                  ? `Hráč 1 · ${racerName(id)}`
+                  : 'Ty'
+                : isP2
+                  ? `Hráč 2 · ${racerName(id)}`
+                  : racerName(id);
             return (
               <li
                 key={id}
@@ -374,28 +553,57 @@ export function RaceResults() {
       </div>
 
       <div className="flex flex-col gap-3 portrait:flex-row">
-        <button
-          ref={againRef}
-          type="button"
-          onClick={startRace}
-          className="min-h-12 cursor-pointer rounded-xl bg-emerald-500 px-6 font-bold text-slate-950 active:bg-emerald-400"
-        >
-          Jet znovu
-        </button>
-        <button
-          type="button"
-          onClick={() => setIsGarageOpen(true)}
-          className="min-h-12 cursor-pointer rounded-xl bg-amber-400 px-6 font-bold text-slate-950 active:bg-amber-300"
-        >
-          {garageLabel}
-        </button>
-        <button
-          type="button"
-          onClick={returnToMenu}
-          className="min-h-12 cursor-pointer rounded-xl bg-slate-800 px-6 font-semibold text-white active:bg-slate-600"
-        >
-          Menu
-        </button>
+        {isOnline ? (
+          <>
+            <button
+              ref={againRef}
+              type="button"
+              onClick={() => void onlineController.returnToLobby()}
+              className="min-h-12 cursor-pointer rounded-xl bg-emerald-500 px-6 font-bold text-slate-950 active:bg-emerald-400"
+            >
+              Zpět do pokoje
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsGarageOpen(true)}
+              className="min-h-12 cursor-pointer rounded-xl bg-amber-400 px-6 font-bold text-slate-950 active:bg-amber-300"
+            >
+              {garageLabel}
+            </button>
+            <button
+              type="button"
+              onClick={() => void onlineController.leaveRoom()}
+              className="min-h-12 cursor-pointer rounded-xl bg-slate-800 px-6 font-semibold text-white active:bg-slate-600"
+            >
+              Opustit online
+            </button>
+          </>
+        ) : (
+          <>
+            <button
+              ref={againRef}
+              type="button"
+              onClick={startRace}
+              className="min-h-12 cursor-pointer rounded-xl bg-emerald-500 px-6 font-bold text-slate-950 active:bg-emerald-400"
+            >
+              Jet znovu
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsGarageOpen(true)}
+              className="min-h-12 cursor-pointer rounded-xl bg-amber-400 px-6 font-bold text-slate-950 active:bg-amber-300"
+            >
+              {garageLabel}
+            </button>
+            <button
+              type="button"
+              onClick={returnToMenu}
+              className="min-h-12 cursor-pointer rounded-xl bg-slate-800 px-6 font-semibold text-white active:bg-slate-600"
+            >
+              Menu
+            </button>
+          </>
+        )}
       </div>
 
       <GarageModal

@@ -68,7 +68,7 @@ export function KeySettingsModal({ isOpen, onClose }: KeySettingsModalProps) {
       role="dialog"
       aria-modal="true"
       aria-label="Nastavení kláves"
-      className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-xs"
+      className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4"
     >
       <div className="w-full max-w-xl rounded-2xl border border-slate-700 bg-slate-900 p-5 text-slate-100 shadow-2xl">
         <div className="mb-4 flex items-center justify-between">

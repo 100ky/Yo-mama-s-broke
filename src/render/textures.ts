@@ -41,7 +41,7 @@ export function createParquetTexture(): THREE.CanvasTexture {
     const drawPlank = (column: number, row: number, isUpright: boolean) => {
       const width = (isUpright ? 1 : length) * cell;
       const height = (isUpright ? length : 1) * cell;
-      const fill = `hsl(${prng.range(26, 31)} 47% ${prng.range(43, 52)}%)`;
+      const fill = `hsl(${prng.range(28, 32)} 38% ${prng.range(46, 53)}%)`;
       const grain = Array.from({ length: 5 }, () => prng.range(0.1, 0.9));
       // Planks that leave the tile on one side come back on the other
       for (const shiftX of [-size, 0, size]) {
@@ -50,8 +50,8 @@ export function createParquetTexture(): THREE.CanvasTexture {
           const y = row * cell + shiftY;
           ctx.fillStyle = fill;
           ctx.fillRect(x, y, width, height);
-          ctx.strokeStyle = 'rgb(70 38 14 / 0.12)';
-          ctx.lineWidth = 2;
+          ctx.strokeStyle = 'rgb(70 38 14 / 0.08)';
+          ctx.lineWidth = 1.5;
           for (const at of grain) {
             ctx.beginPath();
             if (isUpright) {
@@ -63,7 +63,8 @@ export function createParquetTexture(): THREE.CanvasTexture {
             }
             ctx.stroke();
           }
-          ctx.strokeStyle = 'rgb(60 32 12 / 0.55)';
+          ctx.strokeStyle = 'rgb(60 32 12 / 0.24)';
+          ctx.lineWidth = 1.5;
           ctx.strokeRect(x, y, width, height);
         }
       }
@@ -110,17 +111,17 @@ export function createRugTexture(): THREE.CanvasTexture {
 export function createWallpaperTexture(): THREE.CanvasTexture {
   const size = 256;
   return createTexture(size, size, (ctx) => {
-    ctx.fillStyle = '#e6d5a6';
+    ctx.fillStyle = '#ebdfb9';
     ctx.fillRect(0, 0, size, size);
-    ctx.fillStyle = '#d8bd80';
+    ctx.fillStyle = '#e2d2a3';
     ctx.fillRect(0, 0, size * 0.42, size);
-    ctx.fillStyle = '#b9793f';
-    ctx.fillRect(size * 0.4, 0, size * 0.03, size);
-    ctx.fillRect(size * 0.97, 0, size * 0.03, size);
+    ctx.fillStyle = '#c89f69';
+    ctx.fillRect(size * 0.4, 0, size * 0.025, size);
+    ctx.fillRect(size * 0.975, 0, size * 0.025, size);
     for (const [radius, color] of [
-      [0.15, '#c17a3c'],
-      [0.1, '#ecdcb0'],
-      [0.05, '#8d5630'],
+      [0.145, '#caa06c'],
+      [0.095, '#efe4c4'],
+      [0.045, '#a87d4e'],
     ] as const) {
       ctx.fillStyle = color;
       ctx.beginPath();
@@ -141,12 +142,90 @@ export function createWallpaperTexture(): THREE.CanvasTexture {
 /** Kitchen linoleum, 2 x 2 tiles. */
 export function createLinoTexture(): THREE.CanvasTexture {
   const size = 128;
+  const half = size / 2;
+  const prng = createPrng(19);
   return createTexture(size, size, (ctx) => {
-    ctx.fillStyle = '#e4dcc3';
+    ctx.fillStyle = '#e5decb';
     ctx.fillRect(0, 0, size, size);
-    ctx.fillStyle = '#8f4a35';
-    ctx.fillRect(0, 0, size / 2, size / 2);
-    ctx.fillRect(size / 2, size / 2, size / 2, size / 2);
+    ctx.fillStyle = '#c4a987';
+    ctx.fillRect(0, 0, half, half);
+    ctx.fillRect(half, half, half, half);
+    // Subtle beveled tile edges
+    ctx.strokeStyle = 'rgb(255 255 250 / 0.25)';
+    ctx.lineWidth = 2;
+    for (const [tx, ty] of [
+      [0, 0],
+      [half, 0],
+      [0, half],
+      [half, half],
+    ]) {
+      ctx.strokeRect(tx + 1, ty + 1, half - 2, half - 2);
+    }
+    ctx.strokeStyle = 'rgb(90 72 52 / 0.16)';
+    ctx.lineWidth = 1;
+    for (const [tx, ty] of [
+      [0, 0],
+      [half, 0],
+      [0, half],
+      [half, half],
+    ]) {
+      ctx.strokeRect(tx + 0.5, ty + 0.5, half - 1, half - 1);
+    }
+    // Fine vintage speckle
+    for (let i = 0; i < 120; i += 1) {
+      ctx.fillStyle =
+        prng.next() < 0.5 ? 'rgb(80 60 40 / 0.06)' : 'rgb(255 252 244 / 0.1)';
+      ctx.fillRect(prng.range(0, size), prng.range(0, size), 2, 2);
+    }
+  });
+}
+
+/** Rustic wide pine floorboards for the dusty attic. */
+export function createAtticFloorTexture(): THREE.CanvasTexture {
+  const size = 512;
+  const rows = 8;
+  const plankH = size / rows;
+  const prng = createPrng(47);
+  return createTexture(size, size, (ctx) => {
+    for (let row = 0; row < rows; row += 1) {
+      const y = row * plankH;
+      const joint = Math.floor(prng.range(64, size - 64));
+      for (const [x0, x1] of [
+        [0, joint],
+        [joint, size],
+      ]) {
+        const w = x1 - x0;
+        ctx.fillStyle = `hsl(${prng.range(28, 33)} 30% ${prng.range(38, 46)}%)`;
+        ctx.fillRect(x0, y, w, plankH);
+        ctx.strokeStyle = 'rgb(45 25 10 / 0.14)';
+        ctx.lineWidth = 1.5;
+        for (let g = 0; g < 6; g += 1) {
+          const gy = y + prng.range(0.1, 0.9) * plankH;
+          ctx.beginPath();
+          ctx.moveTo(x0, gy);
+          ctx.lineTo(x1, gy + prng.range(-2, 2));
+          ctx.stroke();
+        }
+        // Occasional wood knot
+        if (prng.next() < 0.35 && w > 80) {
+          ctx.fillStyle = 'rgb(45 25 10 / 0.28)';
+          ctx.beginPath();
+          ctx.ellipse(
+            x0 + prng.range(24, w - 24),
+            y + plankH * prng.range(0.3, 0.7),
+            prng.range(6, 11),
+            prng.range(3.5, 6),
+            0,
+            0,
+            Math.PI * 2,
+          );
+          ctx.fill();
+        }
+        ctx.strokeStyle = 'rgb(45 25 10 / 0.28)';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(x0, y, w, plankH);
+      }
+    }
   });
 }
 
@@ -213,15 +292,15 @@ export function createBathFloorTexture(): THREE.CanvasTexture {
   const tile = size / 4;
   const prng = createPrng(37);
   return createTexture(size, size, (ctx) => {
-    ctx.fillStyle = '#a9b0a8';
+    ctx.fillStyle = '#b8c0b8';
     ctx.fillRect(0, 0, size, size);
     for (let row = 0; row < 4; row += 1) {
       for (let column = 0; column < 4; column += 1) {
         const isBlue = (row + column) % 2 === 0;
-        const light = prng.range(-3, 3);
+        const light = prng.range(-2, 2);
         ctx.fillStyle = isBlue
-          ? `hsl(192 30% ${45 + light}%)`
-          : `hsl(48 25% ${86 + light}%)`;
+          ? `hsl(192 22% ${60 + light}%)`
+          : `hsl(46 22% ${89 + light}%)`;
         ctx.fillRect(column * tile + 1.5, row * tile + 1.5, tile - 3, tile - 3);
       }
     }
@@ -473,43 +552,43 @@ export function createGinghamTexture(color: string): THREE.CanvasTexture {
 export function createNurseryWallpaperTexture(): THREE.CanvasTexture {
   const size = 256;
   return createTexture(size, size, (ctx) => {
-    ctx.fillStyle = '#e9dfc2';
+    ctx.fillStyle = '#ede4cc';
     ctx.fillRect(0, 0, size, size);
-    ctx.fillStyle = '#dccfa9';
+    ctx.fillStyle = '#e3d7b8';
     for (let x = 0; x < size; x += 64) {
       ctx.fillRect(x, 0, 3, size);
     }
     const drawBall = (x: number, y: number) => {
-      ctx.fillStyle = '#b9543a';
+      ctx.fillStyle = '#c7755f';
       ctx.beginPath();
-      ctx.arc(x, y, 19, 0, Math.PI * 2);
+      ctx.arc(x, y, 18, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = '#efe3c2';
-      ctx.fillRect(x - 18.5, y - 5, 37, 10);
+      ctx.fillStyle = '#f1e7cb';
+      ctx.fillRect(x - 17.5, y - 4.5, 35, 9);
     };
     const drawBoat = (x: number, y: number) => {
-      ctx.fillStyle = '#4c7f8c';
+      ctx.fillStyle = '#6c98a3';
       ctx.beginPath();
-      ctx.moveTo(x - 24, y + 6);
-      ctx.lineTo(x + 24, y + 6);
-      ctx.lineTo(x + 15, y + 20);
-      ctx.lineTo(x - 15, y + 20);
+      ctx.moveTo(x - 23, y + 6);
+      ctx.lineTo(x + 23, y + 6);
+      ctx.lineTo(x + 14, y + 19);
+      ctx.lineTo(x - 14, y + 19);
       ctx.fill();
-      ctx.fillStyle = '#d99b38';
+      ctx.fillStyle = '#dfb15c';
       ctx.beginPath();
-      ctx.moveTo(x - 2, y - 24);
+      ctx.moveTo(x - 2, y - 23);
       ctx.lineTo(x - 2, y + 3);
-      ctx.lineTo(x - 21, y + 3);
-      ctx.moveTo(x + 3, y - 18);
-      ctx.lineTo(x + 19, y + 3);
+      ctx.lineTo(x - 20, y + 3);
+      ctx.moveTo(x + 3, y - 17);
+      ctx.lineTo(x + 18, y + 3);
       ctx.lineTo(x + 3, y + 3);
       ctx.fill();
     };
     const drawStar = (x: number, y: number) => {
-      ctx.fillStyle = '#d99b38';
+      ctx.fillStyle = '#dfb15c';
       ctx.beginPath();
       for (let i = 0; i < 10; i += 1) {
-        const radius = i % 2 === 0 ? 17 : 7;
+        const radius = i % 2 === 0 ? 16 : 6.5;
         const angle = (i * Math.PI) / 5;
         ctx.lineTo(x + Math.sin(angle) * radius, y - Math.cos(angle) * radius);
       }
@@ -530,8 +609,8 @@ export function createNurseryWallpaperTexture(): THREE.CanvasTexture {
 export function createRagRugTexture(): THREE.CanvasTexture {
   const size = 256;
   const prng = createPrng(17);
-  const colors = ['#b9543a', '#e4d6b0', '#4c7f8c', '#d99b38', '#7a4a3a'];
-  colors.push('#8b9a5b', '#e4d6b0', '#a86a72');
+  const colors = ['#c2725a', '#e6d9b8', '#658f98', '#d9aa56', '#8c9c6b'];
+  colors.push('#b28287', '#e6d9b8');
   return createTexture(size, size, (ctx) => {
     for (let y = 0; y < size; ) {
       const height = Math.min(size - y, 8 * Math.round(prng.range(1, 4)));
@@ -540,7 +619,7 @@ export function createRagRugTexture(): THREE.CanvasTexture {
         for (let x = 0; x < size; x += 16) {
           ctx.fillStyle = color;
           ctx.fillRect(x, y + row, 16, 8);
-          ctx.fillStyle = `rgb(40 24 12 / ${prng.range(0.04, 0.22)})`;
+          ctx.fillStyle = `rgb(40 24 12 / ${prng.range(0.03, 0.11)})`;
           ctx.fillRect(x + (row % 16), y + row, 15, 7);
         }
       }
@@ -577,27 +656,47 @@ export function createGravelTexture(): THREE.CanvasTexture {
 /** Net of light on the surface of water. */
 export function createRipplesTexture(): THREE.CanvasTexture {
   const size = 256;
-  const lines = 7;
+  const prng = createPrng(31);
   return createTexture(size, size, (ctx) => {
-    ctx.fillStyle = '#4fb0b3';
+    ctx.fillStyle = '#3ca3ab';
     ctx.fillRect(0, 0, size, size);
-    ctx.strokeStyle = 'rgb(226 250 244 / 0.55)';
-    for (let line = 0; line < lines; line += 1) {
-      const middle = ((line + 0.5) * size) / lines;
-      for (const isUpright of [false, true]) {
-        ctx.lineWidth = 2 + ((line * 5) % 3);
-        ctx.beginPath();
-        for (let along = 0; along <= size; along += 4) {
-          const turn = (along / size) * Math.PI * 2;
-          const across =
-            middle +
-            Math.sin(turn * 2 + line * 1.9) * 9 +
-            Math.sin(turn * 3 + line * 4.1) * 6;
-          if (isUpright) ctx.lineTo(across, along);
-          else ctx.lineTo(along, across);
+    // Soft diagonal sunlit shimmer bands
+    ctx.strokeStyle = 'rgb(220 250 248 / 0.14)';
+    ctx.lineWidth = 18;
+    for (let offset = -size; offset < size * 2; offset += 64) {
+      ctx.beginPath();
+      ctx.moveTo(offset, 0);
+      ctx.lineTo(offset + size * 0.7, size);
+      ctx.stroke();
+    }
+    // Organic layered caustic rings wrapping seamlessly across tile edges
+    for (let i = 0; i < 22; i += 1) {
+      const cx = prng.range(0, size);
+      const cy = prng.range(0, size);
+      const rx = prng.range(16, 36);
+      const ry = prng.range(12, 28);
+      const rot = prng.range(0, Math.PI);
+      const alpha = prng.range(0.18, 0.34);
+      ctx.strokeStyle = `rgb(228 252 248 / ${alpha})`;
+      ctx.lineWidth = prng.range(1.6, 3.2);
+      for (const shiftX of [-size, 0, size]) {
+        for (const shiftY of [-size, 0, size]) {
+          ctx.beginPath();
+          ctx.ellipse(cx + shiftX, cy + shiftY, rx, ry, rot, 0, Math.PI * 2);
+          ctx.stroke();
         }
-        ctx.stroke();
       }
+    }
+    // Subtle translucent highlights
+    for (let i = 0; i < 16; i += 1) {
+      const x = prng.range(0, size);
+      const y = prng.range(0, size);
+      const r = prng.range(6, 14);
+      const glow = ctx.createRadialGradient(x, y, 0, x, y, r);
+      glow.addColorStop(0, 'rgb(235 255 252 / 0.24)');
+      glow.addColorStop(1, 'rgb(235 255 252 / 0)');
+      ctx.fillStyle = glow;
+      ctx.fillRect(x - r, y - r, r * 2, r * 2);
     }
   });
 }
@@ -667,33 +766,47 @@ export function createSlotTrackTexture(): THREE.CanvasTexture {
   const size = 512;
   const prng = createPrng(8);
   return createTexture(size, size, (ctx) => {
-    ctx.fillStyle = '#4a4b50';
+    ctx.fillStyle = '#3e4147';
     ctx.fillRect(0, 0, size, size);
 
-    ctx.lineWidth = 1.5;
+    // Faint dark rubber racing wear down each lane
+    for (const lane of [0.14, 0.38, 0.62, 0.86]) {
+      const x = lane * size;
+      const wear = ctx.createLinearGradient(x - 36, 0, x + 36, 0);
+      wear.addColorStop(0, 'rgb(20 22 26 / 0)');
+      wear.addColorStop(0.5, 'rgb(20 22 26 / 0.16)');
+      wear.addColorStop(1, 'rgb(20 22 26 / 0)');
+      ctx.fillStyle = wear;
+      ctx.fillRect(x - 36, 0, 72, size);
+    }
+
+    ctx.lineWidth = 1.2;
     for (let i = 0; i < 90; i += 1) {
       const x = prng.range(0, size);
       const y = prng.range(0, size);
-      ctx.strokeStyle = `rgb(235 230 215 / ${prng.range(0.03, 0.12)})`;
+      ctx.strokeStyle = `rgb(235 230 215 / ${prng.range(0.02, 0.06)})`;
       ctx.beginPath();
       ctx.moveTo(x, y);
-      ctx.lineTo(x + prng.range(-14, 14), y + prng.range(20, 110));
+      ctx.lineTo(x + prng.range(-12, 12), y + prng.range(20, 100));
       ctx.stroke();
     }
 
     for (const lane of [0.14, 0.38, 0.62, 0.86]) {
       const x = lane * size;
-      ctx.fillStyle = '#a9a9a4';
-      ctx.fillRect(x - 9, 0, 18, size);
-      ctx.fillStyle = '#1d1d20';
-      ctx.fillRect(x - 4, 0, 8, size);
+      ctx.fillStyle = '#95989c';
+      ctx.fillRect(x - 8, 0, 16, size);
+      ctx.fillStyle = 'rgb(255 255 255 / 0.2)';
+      ctx.fillRect(x - 8, 0, 1, size);
+      ctx.fillRect(x + 7, 0, 1, size);
+      ctx.fillStyle = '#191a1d';
+      ctx.fillRect(x - 3.5, 0, 7, size);
     }
 
-    // Joint where the next piece clicks in
-    ctx.fillStyle = '#232327';
-    ctx.fillRect(0, 0, size, 5);
-    ctx.fillStyle = '#6a6b70';
-    ctx.fillRect(0, 5, size, 3);
+    // Recessed joint where the next piece clicks in
+    ctx.fillStyle = '#202226';
+    ctx.fillRect(0, 0, size, 4);
+    ctx.fillStyle = 'rgb(255 255 255 / 0.12)';
+    ctx.fillRect(0, 4, size, 2);
   });
 }
 

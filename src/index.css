@@ -89,8 +89,8 @@
     contain: layout style paint;
     background: repeating-conic-gradient(
       from -2deg at -36% 62%,
-      #ffd638 0 3deg,
-      #ffcb1f 3deg 6deg
+      #f8e49c 0 3deg,
+      #f3d97d 3deg 6deg
     );
     box-shadow:
       0 0 0.5em rgb(0 0 0 / 0.35),
@@ -123,14 +123,14 @@
       linear-gradient(
         90deg,
         transparent 48.6%,
-        rgb(0 0 0 / 0.1) 50%,
-        rgb(255 255 255 / 0.22) 50.2%,
+        rgb(0 0 0 / 0.05) 50%,
+        rgb(255 255 255 / 0.11) 50.2%,
         transparent 51.5%
       ),
       linear-gradient(
         transparent 51%,
-        rgb(0 0 0 / 0.07) 53%,
-        rgb(255 255 255 / 0.2) 53.3%,
+        rgb(0 0 0 / 0.035) 53%,
+        rgb(255 255 255 / 0.1) 53.3%,
         transparent 55%
       );
   }
@@ -145,8 +145,8 @@
       font-size: min(1.46dvh, 2.05dvw);
       background-image: repeating-conic-gradient(
         from -2deg at 50% -36%,
-        #ffd638 0 3deg,
-        #ffcb1f 3deg 6deg
+        #f8e49c 0 3deg,
+        #f3d97d 3deg 6deg
       );
     }
 
@@ -167,11 +167,64 @@
     content: "";
     position: absolute;
     inset: 40% 0 0;
+    border-radius: 0 0 0.52em 0.52em;
     background:
-      radial-gradient(circle, #8fc4e8 32%, transparent 36%) 0 0 / 0.62em 0.62em,
-      radial-gradient(circle, #8fc4e8 32%, transparent 36%) 0.31em 0.31em /
+      radial-gradient(circle, #98c2e0 30%, transparent 35%) 0 0 / 0.62em 0.62em,
+      radial-gradient(circle, #98c2e0 30%, transparent 35%) 0.31em 0.31em /
       0.62em 0.62em;
-    mask: linear-gradient(transparent, rgb(0 0 0 / 0.6));
+    mask: linear-gradient(transparent, rgb(0 0 0 / 0.36));
+  }
+
+  /* Warm tactile catalogue card for toys and tracks */
+  .offer-card {
+    border: 0.13em solid rgb(31 40 87 / 0.18);
+    border-radius: 0.65em;
+    background-color: #fffdf7;
+    box-shadow:
+      0 0.16em 0 rgb(31 40 87 / 0.12),
+      0 0.32em 0.65em rgb(31 40 87 / 0.08);
+    transition:
+      transform 0.14s ease-out,
+      box-shadow 0.14s ease-out,
+      border-color 0.14s ease-out;
+  }
+
+  .offer-card:hover {
+    transform: translateY(-0.14em);
+    border-color: rgb(31 40 87 / 0.38);
+    box-shadow:
+      0 0.28em 0 rgb(31 40 87 / 0.16),
+      0 0.55em 0.9em rgb(31 40 87 / 0.12);
+  }
+
+  .offer-card[data-picked="true"] {
+    border-color: rgb(31 40 87 / 0.3);
+    background-color: #ffffff;
+    box-shadow:
+      0 0.22em 0 rgb(31 40 87 / 0.16),
+      0 0.45em 0.85em rgb(31 40 87 / 0.12);
+  }
+
+  /* Crisp retro button / segmented control frame */
+  .retro-pill {
+    border: 0.15em solid var(--color-ink);
+    border-radius: 0.55em;
+    background-color: #fffdf7;
+    box-shadow: 0 0.16em 0 var(--color-ink);
+    transition:
+      transform 0.1s ease-out,
+      box-shadow 0.1s ease-out,
+      background-color 0.12s ease-out;
+  }
+
+  .retro-pill:is(button):hover {
+    transform: translateY(-0.06em);
+    box-shadow: 0 0.22em 0 var(--color-ink);
+  }
+
+  .retro-pill:is(button):active {
+    transform: translateY(0.1em);
+    box-shadow: 0 0.06em 0 var(--color-ink);
   }
 
   /* Ride ticket with a notch at both ends */
@@ -181,6 +234,17 @@
       100% no-repeat,
       radial-gradient(circle at 100%, transparent 0.9em, #000 0.95em) right /
       51% 100% no-repeat;
+    transition:
+      transform 0.14s ease-out,
+      background-color 0.14s ease-out;
+  }
+
+  .ticket:hover {
+    transform: translateY(-0.08em);
+  }
+
+  .ticket:active {
+    transform: translateY(0.06em);
   }
 
   /* A flat key that turns around its shaft */
@@ -230,6 +294,9 @@
     .leaflet,
     .receipt,
     .stamp,
+    .offer-card,
+    .retro-pill,
+    .ticket,
     .group .wind-up-key {
       animation: none;
       transition: none;

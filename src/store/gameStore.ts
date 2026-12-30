@@ -6,6 +6,13 @@ import {
   type PlayerId,
   type PlayerKeyBindings,
 } from '../input/keyBindings';
+import { sanitizeNickname } from '../net/protocol';
+import type { SessionDriver } from '../session/SessionDriver';
+import {
+  type CupRaceScoreEntry,
+  getCupBonusForPlace,
+  scoreCupRace,
+} from '../sim/cup';
 import {
   appendTrackMod,
   buildModdedClassicTrack,
@@ -51,7 +58,21 @@ import {
 import { loadSave, writeSave } from './saveStorage';
 
 export type GamePhase = 'menu' | 'building' | 'racing' | 'paused' | 'finished';
-export type GameMode = 'classic' | 'make-way';
+export type GameMode = 'classic' | 'make-way' | 'cup';
+
+export interface CupState {
+  raceIndex: number;
+  totalRaces: number;
+  trackIds: readonly string[];
+  scores: Readonly<Record<string, number>>;
+  lastRace: readonly CupRaceScoreEntry[];
+  cupOrder: readonly string[];
+  winnerId: string | null;
+  racePayout: number;
+  cupBonus: number;
+  p2RacePayout: number;
+  p2CupBonus: number;
+}
 
 export interface MakeWayState {
   round: number;
@@ -70,6 +91,16 @@ export interface MakeWayState {
   winnerId: string | null;
   isTieBreak: boolean;
   tournamentOrder: readonly string[];
+}
+
+export interface LiveRacerStatus {
+  readonly id: string;
+  readonly place: number;
+  readonly lap: number;
+  readonly x: number;
+  readonly z: number;
+  readonly hasShield: boolean;
+  readonly isFinished: boolean;
 }
 
 export interface GameTelemetry {
@@ -103,6 +134,27 @@ export interface GameTelemetry {
   p2Hp?: number;
   p2MaxHp?: number;
   p2Wear?: number;
+  liveRacers?: readonly LiveRacerStatus[];
+}
+
+export interface OnlineRaceState {
+  readonly roomCode: string;
+  readonly playerId: string;
+  readonly isHost: boolean;
+  readonly allowUpgrades: boolean;
+  readonly session: SessionDriver;
+  readonly racerUpgrades: readonly UpgradeLevels[];
+}
+
+export interface StartOnlineRaceInput {
+  readonly roomCode: string;
+  readonly playerId: string;
+  readonly isHost: boolean;
+  readonly allowUpgrades: boolean;
+  readonly track: TrackDefinition;
+  readonly racers: readonly RacerDefinition[];
+  readonly racerUpgrades: readonly UpgradeLevels[];
+  readonly session: SessionDriver;
 }
 
 export interface GameStoreState {
@@ -131,6 +183,7 @@ export interface GameStoreState {
   p2Hp: number;
   p2MaxHp: number;
   p2Wear: number;
+  liveRacers: readonly LiveRacerStatus[];
   muted: boolean;
   /** The tunes are off while the toys still sound. */
   isMusicOff: boolean;
@@ -160,12 +213,21 @@ export interface GameStoreState {
   secondToy: ToyKind;
   /** Which player picked a toy most recently (shown in the menu portrait). */
   lastPickedPlayer: 1 | 2;
+  /** Player nickname for online multiplayer. */
+  nickname: string;
+  /** Active online race session state, or null in offline modes. */
+  online: OnlineRaceState | null;
+  onlinePingMs: number | null;
+  isOnlineLobbyOpen: boolean;
+  onlineJoinCode: string | null;
+  onlineNotice: string | null;
   keyBindings: PlayerKeyBindings;
   /** Saved classic track so toggling modes keeps the player's pick. */
   classicTrack: TrackDefinition;
   gameMode: GameMode;
   makeWayTargetScore: TargetScore;
   makeWay: MakeWayState | null;
+  cup: CupState | null;
   /** The picked track, which the engine shows. */
   track: TrackDefinition;
   /** Everybody in the race, in grid order; human players have their picked toys. */
@@ -189,6 +251,14 @@ export interface GameStoreState {
   setPlayerCount: (count: 1 | 2) => void;
   pickToy: (toy: ToyKind) => void;
   pickSecondToy: (toy: ToyKind) => void;
+  setNickname: (nick: string) => void;
+  openOnlineLobby: (joinCode?: string | null) => void;
+  closeOnlineLobby: () => void;
+  setOnlinePingMs: (pingMs: number | null) => void;
+  setOnlineNotice: (notice: string | null) => void;
+  startOnlineRace: (input: StartOnlineRaceInput) => void;
+  exitOnlineToLobby: () => void;
+  exitOnlineToMenu: (notice?: string | null) => void;
   bindControlKey: (
     player: PlayerId,
     action: ControlAction,
@@ -200,6 +270,7 @@ export interface GameStoreState {
   setMakeWayTargetScore: (score: TargetScore) => void;
   pickDraftMod: (mod: TrackMod) => void;
   nextMakeWayRound: () => void;
+  nextCupRace: () => void;
   startRace: () => void;
   togglePause: () => void;
   completeLap: (lapMs: number, player?: 1 | 2) => void;
@@ -232,10 +303,25 @@ export function getSecondPlayerToy({ secondToy }: GameStoreState): ToyKind {
   return secondToy;
 }
 
+export function getLocalPlayerId(
+  state: Pick<GameStoreState, 'online'>,
+): string {
+  return state.online?.playerId ?? PLAYER_CAR_ID;
+}
+
 export function getRacerUpgrades(
-  state: Pick<GameStoreState, 'upgrades' | 'p2Upgrades' | 'botEconomies'>,
+  state: Pick<
+    GameStoreState,
+    'upgrades' | 'p2Upgrades' | 'botEconomies' | 'online' | 'racers'
+  >,
   id: string,
 ): UpgradeLevels {
+  if (state.online) {
+    const index = state.racers.findIndex((r) => r.id === id);
+    return index >= 0
+      ? (state.online.racerUpgrades[index] ?? DEFAULT_UPGRADES)
+      : DEFAULT_UPGRADES;
+  }
   if (id === PLAYER_CAR_ID) return state.upgrades;
   if (id === SECOND_PLAYER_CAR_ID) return state.p2Upgrades;
   return state.botEconomies[id]?.upgrades ?? DEFAULT_UPGRADES;
@@ -288,6 +374,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   p2Hp: buildFromUpgrades(save.p2Upgrades ?? DEFAULT_UPGRADES).maxHp,
   p2MaxHp: buildFromUpgrades(save.p2Upgrades ?? DEFAULT_UPGRADES).maxHp,
   p2Wear: 0,
+  liveRacers: [],
   muted: save.muted,
   isMusicOff: save.isMusicOff ?? false,
   money: save.money ?? 0,
@@ -303,11 +390,18 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   playerCount: savedPlayerCount,
   secondToy: savedToy2.kind,
   lastPickedPlayer: 1,
+  nickname: save.nickname ? sanitizeNickname(save.nickname) : '',
+  online: null,
+  onlinePingMs: null,
+  isOnlineLobbyOpen: false,
+  onlineJoinCode: null,
+  onlineNotice: null,
   keyBindings: save.keyBindings ?? DEFAULT_KEY_BINDINGS,
   classicTrack: initialClassicTrack,
   gameMode: 'classic',
   makeWayTargetScore: DEFAULT_TARGET_SCORE,
   makeWay: null,
+  cup: null,
   track: initialClassicTrack,
   racers: buildRacers(savedPlayerCount, savedToy.kind, savedToy2.kind),
   raceId: 0,
@@ -382,18 +476,132 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
             : buildRacers(1, nextP1, toy),
       };
     }),
+  setNickname: (nick) => set({ nickname: nick.slice(0, 16) }),
+  openOnlineLobby: (joinCode = null) =>
+    set({
+      isOnlineLobbyOpen: true,
+      onlineJoinCode: joinCode,
+      onlineNotice: null,
+    }),
+  closeOnlineLobby: () =>
+    set({ isOnlineLobbyOpen: false, onlineJoinCode: null }),
+  setOnlinePingMs: (pingMs) => set({ onlinePingMs: pingMs }),
+  setOnlineNotice: (notice) => set({ onlineNotice: notice }),
+  startOnlineRace: (input) =>
+    set((state) => {
+      const localIdx = Math.max(
+        0,
+        input.racers.findIndex((r) => r.id === input.playerId),
+      );
+      const localMaxHp = buildFromUpgrades(
+        input.racerUpgrades[localIdx] ?? DEFAULT_UPGRADES,
+      ).maxHp;
+      return {
+        phase: 'racing',
+        isOnlineLobbyOpen: false,
+        onlineJoinCode: null,
+        onlineNotice: null,
+        onlinePingMs: null,
+        gameMode: 'classic',
+        makeWay: null,
+        cup: null,
+        online: {
+          roomCode: input.roomCode,
+          playerId: input.playerId,
+          isHost: input.isHost,
+          allowUpgrades: input.allowUpgrades,
+          session: input.session,
+          racerUpgrades: input.racerUpgrades,
+        },
+        track: input.track,
+        racers: input.racers,
+        raceId: state.raceId + 1,
+        speedKmh: 0,
+        isDrifting: false,
+        countdown: Math.ceil(COUNTDOWN_TICKS * FIXED_DT),
+        lapTimeMs: 0,
+        place: input.racers.length,
+        isWrongWay: false,
+        heldItem: null,
+        isBoosting: false,
+        damageMask: 0,
+        hp: localMaxHp,
+        maxHp: localMaxHp,
+        wear: 0,
+        liveRacers: [],
+        lapTimesMs: [],
+        lastLapDeltaMs: null,
+        lastPayout: 0,
+        lastBotPayouts: {},
+        lastBotBought: {},
+        isNewRecord: false,
+        standings: [],
+      };
+    }),
+  exitOnlineToLobby: () =>
+    set((state) => {
+      const maxHp = buildFromUpgrades(state.upgrades).maxHp;
+      return {
+        phase: 'menu',
+        isOnlineLobbyOpen: true,
+        online: null,
+        onlinePingMs: null,
+        raceId: state.raceId + 1,
+        track: state.classicTrack,
+        racers: buildRacers(state.playerCount, savedToy.kind, state.secondToy),
+        speedKmh: 0,
+        isDrifting: false,
+        heldItem: null,
+        isBoosting: false,
+        damageMask: 0,
+        hp: maxHp,
+        maxHp,
+        wear: 0,
+        liveRacers: [],
+        standings: [],
+      };
+    }),
+  exitOnlineToMenu: (notice = null) =>
+    set((state) => {
+      const maxHp = buildFromUpgrades(state.upgrades).maxHp;
+      return {
+        phase: 'menu',
+        isOnlineLobbyOpen: false,
+        onlineJoinCode: null,
+        onlineNotice: notice,
+        online: null,
+        onlinePingMs: null,
+        raceId: state.raceId + 1,
+        track: state.classicTrack,
+        racers: buildRacers(state.playerCount, savedToy.kind, state.secondToy),
+        speedKmh: 0,
+        isDrifting: false,
+        heldItem: null,
+        isBoosting: false,
+        damageMask: 0,
+        hp: maxHp,
+        maxHp,
+        wear: 0,
+        liveRacers: [],
+        standings: [],
+      };
+    }),
   bindControlKey: (player, action, code) =>
     set((state) => {
       const next = bindKey(state.keyBindings, player, action, code);
       return next === state.keyBindings ? state : { keyBindings: next };
     }),
   resetKeyBindings: () => set({ keyBindings: DEFAULT_KEY_BINDINGS }),
-  pickTrack: (track) => set({ classicTrack: track, track }),
+  pickTrack: (track) =>
+    set((state) =>
+      state.gameMode === 'cup' ? { track } : { classicTrack: track, track },
+    ),
   setGameMode: (mode) =>
     set((state) => ({
       gameMode: mode,
       makeWay: null,
-      track: state.classicTrack,
+      cup: null,
+      track: mode === 'cup' ? TRACKS[0] : state.classicTrack,
     })),
   setMakeWayTargetScore: (score) => set({ makeWayTargetScore: score }),
   pickDraftMod: (mod) =>
@@ -461,6 +669,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         p2Hp: p2MaxHp,
         p2MaxHp,
         p2Wear: 0,
+        liveRacers: [],
         lapTimesMs: [],
         lastLapDeltaMs: null,
         p2LapTimesMs: [],
@@ -525,6 +734,64 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         lastBotBought: {},
       };
     }),
+  nextCupRace: () =>
+    set((state) => {
+      const { cup } = state;
+      if (!cup) return state;
+      const nextIndex = cup.raceIndex + 1;
+      const nextTrack = TRACKS[nextIndex];
+      if (!nextTrack) return state;
+      const maxHp = buildFromUpgrades(state.upgrades).maxHp;
+      const p2MaxHp = buildFromUpgrades(state.p2Upgrades).maxHp;
+      return {
+        phase: 'racing',
+        raceId: state.raceId + 1,
+        track: nextTrack,
+        cup: {
+          ...cup,
+          raceIndex: nextIndex,
+          lastRace: [],
+          racePayout: 0,
+          cupBonus: 0,
+          p2RacePayout: 0,
+          p2CupBonus: 0,
+        },
+        speedKmh: 0,
+        isDrifting: false,
+        countdown: Math.ceil(COUNTDOWN_TICKS * FIXED_DT),
+        lapTimeMs: 0,
+        place: state.racers.length - (state.playerCount === 2 ? 1 : 0),
+        isWrongWay: false,
+        heldItem: null,
+        isBoosting: false,
+        damageMask: 0,
+        hp: maxHp,
+        maxHp,
+        wear: 0,
+        p2SpeedKmh: 0,
+        p2IsDrifting: false,
+        p2LapTimeMs: 0,
+        p2Place: state.racers.length,
+        p2IsWrongWay: false,
+        p2HeldItem: null,
+        p2IsBoosting: false,
+        p2DamageMask: 0,
+        p2Hp: p2MaxHp,
+        p2MaxHp,
+        p2Wear: 0,
+        liveRacers: [],
+        lapTimesMs: [],
+        lastLapDeltaMs: null,
+        p2LapTimesMs: [],
+        p2LastLapDeltaMs: null,
+        lastPayout: 0,
+        p2LastPayout: 0,
+        lastBotPayouts: {},
+        lastBotBought: {},
+        isNewRecord: false,
+        standings: [],
+      };
+    }),
   startRace: () =>
     set((state) => {
       const maxHp = buildFromUpgrades(state.upgrades).maxHp;
@@ -539,6 +806,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
           phase: 'building',
           raceId: state.raceId + 1,
           track: buildModdedClassicTrack(state.classicTrack, [], 1),
+          cup: null,
           makeWay: {
             round: 1,
             targetScore: state.makeWayTargetScore,
@@ -585,6 +853,66 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
           p2Hp: p2MaxHp,
           p2MaxHp,
           p2Wear: 0,
+          liveRacers: [],
+          lapTimesMs: [],
+          lastLapDeltaMs: null,
+          p2LapTimesMs: [],
+          p2LastLapDeltaMs: null,
+          lastPayout: 0,
+          p2LastPayout: 0,
+          lastBotPayouts: {},
+          lastBotBought: {},
+          isNewRecord: false,
+          standings: [],
+        };
+      }
+      if (state.gameMode === 'cup') {
+        const scores: Record<string, number> = {};
+        for (const racer of state.racers) {
+          scores[racer.id] = 0;
+        }
+        return {
+          phase: 'racing',
+          raceId: state.raceId + 1,
+          track: TRACKS[0],
+          makeWay: null,
+          cup: {
+            raceIndex: 0,
+            totalRaces: TRACKS.length,
+            trackIds: TRACKS.map((t) => t.id),
+            scores,
+            lastRace: [],
+            cupOrder: state.racers.map(({ id }) => id),
+            winnerId: null,
+            racePayout: 0,
+            cupBonus: 0,
+            p2RacePayout: 0,
+            p2CupBonus: 0,
+          },
+          speedKmh: 0,
+          isDrifting: false,
+          countdown: Math.ceil(COUNTDOWN_TICKS * FIXED_DT),
+          lapTimeMs: 0,
+          place: state.racers.length - (state.playerCount === 2 ? 1 : 0),
+          isWrongWay: false,
+          heldItem: null,
+          isBoosting: false,
+          damageMask: 0,
+          hp: maxHp,
+          maxHp,
+          wear: 0,
+          p2SpeedKmh: 0,
+          p2IsDrifting: false,
+          p2LapTimeMs: 0,
+          p2Place: state.racers.length,
+          p2IsWrongWay: false,
+          p2HeldItem: null,
+          p2IsBoosting: false,
+          p2DamageMask: 0,
+          p2Hp: p2MaxHp,
+          p2MaxHp,
+          p2Wear: 0,
+          liveRacers: [],
           lapTimesMs: [],
           lastLapDeltaMs: null,
           p2LapTimesMs: [],
@@ -601,6 +929,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         phase: 'racing',
         raceId: state.raceId + 1,
         makeWay: null,
+        cup: null,
         speedKmh: 0,
         isDrifting: false,
         countdown: Math.ceil(COUNTDOWN_TICKS * FIXED_DT),
@@ -624,6 +953,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         p2Hp: p2MaxHp,
         p2MaxHp,
         p2Wear: 0,
+        liveRacers: [],
         lapTimesMs: [],
         lastLapDeltaMs: null,
         p2LapTimesMs: [],
@@ -652,9 +982,9 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         bestLapsMs,
         isNewRecord,
       } = state;
-      const bestLapMs = gameMode === 'classic' ? getBestLapMs(state) : null;
+      const bestLapMs = gameMode !== 'make-way' ? getBestLapMs(state) : null;
       const isRecord =
-        gameMode === 'classic' && (bestLapMs === null || lapMs < bestLapMs);
+        gameMode !== 'make-way' && (bestLapMs === null || lapMs < bestLapMs);
       const deltaMs = bestLapMs === null ? null : lapMs - bestLapMs;
       return {
         ...(player === 2
@@ -763,6 +1093,90 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         };
       }
 
+      if (state.gameMode === 'cup' && state.cup) {
+        const isFinal = state.cup.raceIndex + 1 >= state.cup.totalRaces;
+        const scored = scoreCupRace(standings, state.cup.scores, isFinal);
+        const cupPlaceById = new Map(
+          scored.cupOrder.map((id, i) => [id, i + 1]),
+        );
+
+        let p1RacePayout = 0;
+        let p1CupBonus = 0;
+        let p2RacePayout = 0;
+        let p2CupBonus = 0;
+
+        for (let i = 0; i < standings.length; i += 1) {
+          const { id } = standings[i];
+          const racePrize = getPrizeForPlace(i + 1);
+          const cupPlace = cupPlaceById.get(id) ?? standings.length;
+          const cupBonus = isFinal ? getCupBonusForPlace(cupPlace) : 0;
+          const totalPrize = racePrize + cupBonus;
+
+          if (id === PLAYER_CAR_ID) {
+            p1RacePayout = racePrize;
+            p1CupBonus = cupBonus;
+          } else if (state.playerCount === 2 && id === SECOND_PLAYER_CAR_ID) {
+            p2RacePayout = racePrize;
+            p2CupBonus = cupBonus;
+          } else if (id.startsWith('bot-')) {
+            const currentEco = state.botEconomies[id] ?? DEFAULT_ECONOMY;
+            const spent = spendBotMoney(
+              id,
+              {
+                money: currentEco.money + totalPrize,
+                upgrades: currentEco.upgrades,
+              },
+              state.raceId * 37 + i * 13 + 7,
+            );
+            nextBotEconomies[id] = spent.economy;
+            lastBotPayouts[id] = totalPrize;
+            lastBotBought[id] = spent.bought;
+          }
+        }
+
+        const p1Total = p1RacePayout + p1CupBonus;
+        const p2Total = p2RacePayout + p2CupBonus;
+        return {
+          phase: 'finished',
+          standings,
+          cup: {
+            ...state.cup,
+            scores: scored.scores,
+            lastRace: scored.lastRace,
+            cupOrder: scored.cupOrder,
+            winnerId: scored.winnerId,
+            racePayout: p1RacePayout,
+            cupBonus: p1CupBonus,
+            p2RacePayout,
+            p2CupBonus,
+          },
+          money: state.money + p1Total,
+          lastPayout: p1Total,
+          p2Money: state.p2Money + p2Total,
+          p2LastPayout: p2Total,
+          botEconomies: nextBotEconomies,
+          lastBotPayouts,
+          lastBotBought,
+          payoutAwardedRaceId: state.raceId,
+        };
+      }
+
+      if (state.online !== null) {
+        const localId = state.online.playerId;
+        const localIndex = standings.findIndex(({ id }) => id === localId);
+        const prize = localIndex >= 0 ? getPrizeForPlace(localIndex + 1) : 0;
+        return {
+          phase: 'finished',
+          standings,
+          money: state.money + prize,
+          lastPayout: prize,
+          p2LastPayout: 0,
+          lastBotPayouts: {},
+          lastBotBought: {},
+          payoutAwardedRaceId: state.raceId,
+        };
+      }
+
       let p1Payout = 0;
       let p2Payout = 0;
       for (let i = 0; i < standings.length; i += 1) {
@@ -808,6 +1222,13 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         phase: 'menu',
         raceId: state.raceId + 1,
         makeWay: null,
+        cup: null,
+        online: null,
+        onlinePingMs: null,
+        racers:
+          state.online !== null
+            ? buildRacers(state.playerCount, savedToy.kind, state.secondToy)
+            : state.racers,
         track: state.classicTrack,
         speedKmh: 0,
         isDrifting: false,
@@ -827,6 +1248,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         p2Hp: p2MaxHp,
         p2MaxHp,
         p2Wear: 0,
+        liveRacers: [],
         fps: 0,
       };
     }),
@@ -842,6 +1264,7 @@ useGameStore.subscribe((state, previous) => {
     isMusicOff,
     racers,
     classicTrack,
+    nickname,
     playerCount,
     secondToy,
     keyBindings,
@@ -850,13 +1273,15 @@ useGameStore.subscribe((state, previous) => {
     p2Money,
     p2Upgrades,
     botEconomies,
+    online,
   } = state;
   if (
     bestLapsMs !== previous.bestLapsMs ||
     muted !== previous.muted ||
     isMusicOff !== previous.isMusicOff ||
-    racers !== previous.racers ||
+    (online === null && racers !== previous.racers) ||
     classicTrack !== previous.classicTrack ||
+    nickname !== previous.nickname ||
     playerCount !== previous.playerCount ||
     secondToy !== previous.secondToy ||
     keyBindings !== previous.keyBindings ||
@@ -871,9 +1296,10 @@ useGameStore.subscribe((state, previous) => {
       bestLapsMs,
       muted,
       isMusicOff,
-      toy: getPlayerToy(state),
+      toy: online === null ? getPlayerToy(state) : (save.toy ?? savedToy.kind),
       toy2: secondToy,
       trackId: classicTrack.id,
+      nickname,
       playerCount,
       keyBindings,
       money,

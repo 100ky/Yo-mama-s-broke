@@ -12,6 +12,7 @@ import type { CarVisualRig } from './CarVisualRig';
 import { Children, type View } from './children/Children';
 import { DebrisSystem } from './DebrisSystem';
 import { OverheadBadges } from './OverheadBadges';
+import { ParticleSystem } from './ParticleSystem';
 import { PickupsView } from './PickupsView';
 import { RoadThings } from './RoadThings';
 import { createRoom } from './rooms/createRoom';
@@ -41,9 +42,12 @@ export class Stage {
   private readonly things: RoadThings;
   private readonly roomCuller: RoomCuller;
   private readonly pickupsView: PickupsView;
+  private readonly particles: ParticleSystem;
   private readonly debris: DebrisSystem;
   private readonly overheadBadges: OverheadBadges;
   private readonly children: Children;
+  private readonly pendingShake: [number, number] = [0, 0];
+  private readonly seenBlastShakes = new Set<number>();
   private isDisposed = false;
 
   constructor(
@@ -52,6 +56,9 @@ export class Stage {
     racerUpgrades: readonly UpgradeLevels[] = racers.map(
       () => DEFAULT_UPGRADES,
     ),
+    externalSession?: SessionDriver,
+    localPlayerIds?: readonly string[],
+    showNames = false,
   ) {
     this.definition = definition;
     this.track = createTrack(definition);
@@ -59,9 +66,12 @@ export class Stage {
     const builds = racerUpgrades.map(buildFromUpgrades);
     // The simulation is deterministic, so chance has to come from outside of it
     const seed = Math.floor(Math.random() * 2 ** 32);
-    this.session = new LocalSession(this.track, racers, seed, builds);
-    this.playerIndices = racers.flatMap(({ bot }, i) => (bot ? [] : [i]));
-    this.playerIndex = this.playerIndices[0];
+    this.session =
+      externalSession ?? new LocalSession(this.track, racers, seed, builds);
+    this.playerIndices = localPlayerIds
+      ? racers.flatMap(({ id }, i) => (localPlayerIds.includes(id) ? [i] : []))
+      : racers.flatMap(({ bot }, i) => (bot ? [] : [i]));
+    this.playerIndex = this.playerIndices[0] ?? Math.max(0, racers.length - 1);
     this.slotKey = racers.map(({ id }) => id).join(',');
 
     this.room = createRoom(definition, this.track);
@@ -72,8 +82,20 @@ export class Stage {
       this.trackBuilder.root,
     ]);
     this.pickupsView = new PickupsView();
+    this.particles = new ParticleSystem();
     this.debris = new DebrisSystem();
-    this.overheadBadges = new OverheadBadges(racers.length, this.playerIndices);
+    const racerLabels = showNames
+      ? racers.map((r, i) => ({
+          name: r.name,
+          isHuman: r.bot === undefined,
+          isLocal: this.playerIndices.includes(i),
+        }))
+      : undefined;
+    this.overheadBadges = new OverheadBadges(
+      racers.length,
+      this.playerIndices,
+      racerLabels,
+    );
     for (const { toy } of racers) {
       this.toys.set(toy, createToyRig(toy));
     }
@@ -83,12 +105,14 @@ export class Stage {
       this.rigs,
       this.room.lookouts,
       this.playerIndices,
+      this.room.keepOut,
     );
     this.root.add(
       this.room.root,
       this.trackBuilder.root,
       this.things.root,
       this.pickupsView.root,
+      this.particles.root,
       this.debris.root,
       this.overheadBadges.root,
       this.children.root,
@@ -119,6 +143,7 @@ export class Stage {
   ): void {
     if (racerUpgrades !== undefined) {
       this.racerUpgrades = racerUpgrades;
+      this.session.setBuilds?.(racerUpgrades.map(buildFromUpgrades));
     }
     racers.forEach(({ toy }, i) => {
       const rig = this.toys.get(toy);
@@ -126,6 +151,15 @@ export class Stage {
         this.rigs[i] = rig;
         rig.applyUpgrades(this.racerUpgrades[i] ?? DEFAULT_UPGRADES);
       }
+    });
+  }
+
+  /** Applies updated garage upgrades without rebuilding the room or track. */
+  updateUpgrades(racerUpgrades: readonly UpgradeLevels[]): void {
+    this.racerUpgrades = racerUpgrades;
+    this.session.setBuilds?.(racerUpgrades.map(buildFromUpgrades));
+    this.rigs.forEach((rig, i) => {
+      rig.applyUpgrades(racerUpgrades[i] ?? DEFAULT_UPGRADES);
     });
   }
 
@@ -141,7 +175,11 @@ export class Stage {
   /** Back to the grid, where the children hold the toys. */
   restart(): void {
     this.session.restart();
+    this.particles.reset();
     this.debris.reset();
+    this.pendingShake[0] = 0;
+    this.pendingShake[1] = 0;
+    this.seenBlastShakes.clear();
     this.overheadBadges.reset();
     this.children.reset();
     this.children.root.visible = true;
@@ -172,12 +210,20 @@ export class Stage {
     }
   }
 
+  /** Returns and clears accumulated camera shake for the given human player slot. */
+  consumeShake(playerSlot: 0 | 1): number {
+    const amount = this.pendingShake[playerSlot];
+    this.pendingShake[playerSlot] = 0;
+    return amount;
+  }
+
   /** Draws the moment between the last two ticks; `dt` is the length of the frame [s]. */
   sync(alpha: number, dt: number): void {
     const prev = this.session.getPreviousSnapshot();
     const curr = this.session.getCurrentSnapshot();
     this.pickupsView.root.visible = true;
     this.pickupsView.sync(curr, dt);
+    this.particles.sync(prev, curr, dt);
     this.things.sync(prev, curr, alpha, dt);
     for (let i = 0; i < this.rigs.length; i += 1) {
       const rig = this.rigs[i];
@@ -185,6 +231,36 @@ export class Stage {
       // They only shine on their own wheels, not in somebody's hand
       const { isHeld } = curr.cars[i];
       rig.shine(isHeld ? 0 : this.room.getDarkness(rig.root.position));
+    }
+    if (curr.race.countdownTicks === 0) {
+      for (let s = 0; s < Math.min(2, this.playerIndices.length); s += 1) {
+        const idx = this.playerIndices[s];
+        const prevCar = prev.cars[idx];
+        const currCar = curr.cars[idx];
+        if (!prevCar || !currCar || currCar.isHeld) continue;
+        if (currCar.impact > 6) {
+          this.pendingShake[s] = Math.min(
+            0.65,
+            this.pendingShake[s] + Math.min(0.35, (currCar.impact - 5) * 0.04),
+          );
+        }
+        if (!prevCar.isStunned && currCar.isStunned) {
+          this.pendingShake[s] = Math.min(0.65, this.pendingShake[s] + 0.45);
+        }
+        for (const hazard of curr.hazards) {
+          if (hazard.kind !== 'bomb-blast') continue;
+          const key = hazard.id * 2 + s;
+          if (this.seenBlastShakes.has(key)) continue;
+          const dist = Math.hypot(
+            hazard.position.x - currCar.position.x,
+            hazard.position.z - currCar.position.z,
+          );
+          if (dist < 24) {
+            this.seenBlastShakes.add(key);
+            this.pendingShake[s] = Math.min(0.65, this.pendingShake[s] + 0.5);
+          }
+        }
+      }
     }
     this.debris.update(dt);
     this.overheadBadges.sync(curr, this.rigs, dt);
@@ -218,6 +294,7 @@ export class Stage {
     }
     this.overheadBadges.dispose();
     this.debris.dispose();
+    this.particles.dispose();
     this.pickupsView.dispose();
     this.children.dispose();
     this.things.dispose();

@@ -7,6 +7,7 @@ const MAX_BOXES = 48;
 const MAX_PARTS = 24;
 const MAX_MARBLES = 24;
 const MAX_LEGOS = 24;
+const MAX_BLASTS = 8;
 
 const BOX_YELLOW = new THREE.Color(0xffc824);
 const BOX_RED = new THREE.Color(0xd9382a);
@@ -86,6 +87,7 @@ export class PickupsView {
   private readonly nuts: THREE.InstancedMesh;
   private readonly marbles: THREE.InstancedMesh;
   private readonly legos: THREE.InstancedMesh;
+  private readonly blasts: THREE.InstancedMesh;
   private readonly ownedGeometries: THREE.BufferGeometry[] = [];
   private readonly ownedMaterials: THREE.Material[] = [];
   private readonly ownedTextures: THREE.Texture[] = [];
@@ -141,6 +143,25 @@ export class PickupsView {
     this.ownedGeometries.push(legoGeo);
     this.ownedMaterials.push(legoMat);
     this.legos = this.createMesh('legos', legoGeo, legoMat, MAX_LEGOS);
+
+    const blastGeo = new THREE.TorusGeometry(1, 0.14, 8, 24).rotateX(
+      Math.PI / 2,
+    );
+    const blastMat = new THREE.MeshBasicMaterial({
+      color: 0xff8c24,
+      transparent: true,
+      opacity: 0.72,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.ownedGeometries.push(blastGeo);
+    this.ownedMaterials.push(blastMat);
+    this.blasts = this.createMesh(
+      'bomb_blasts',
+      blastGeo,
+      blastMat,
+      MAX_BLASTS,
+    );
   }
 
   private createMesh(
@@ -210,13 +231,24 @@ export class PickupsView {
 
     let marbleCount = 0;
     let legoCount = 0;
+    let blastCount = 0;
     for (const hazard of hazards) {
       this.position.set(
         hazard.position.x,
         hazard.position.y,
         hazard.position.z,
       );
-      if (hazard.kind === 'lego') {
+      if (hazard.kind === 'bomb-blast') {
+        if (blastCount >= MAX_BLASTS) continue;
+        const progress = THREE.MathUtils.clamp(hazard.yaw, 0, 1);
+        const radius = 1.4 + progress * 12.6;
+        const thickness = Math.max(0.15, 1.4 * (1 - progress * 0.85));
+        this.euler.set(0, 0, 0);
+        this.quaternion.setFromEuler(this.euler);
+        this.scale.set(radius, thickness, radius);
+        this.matrix.compose(this.position, this.quaternion, this.scale);
+        this.blasts.setMatrixAt(blastCount++, this.matrix);
+      } else if (hazard.kind === 'lego') {
         if (legoCount >= MAX_LEGOS) continue;
         this.euler.set(0, hazard.yaw, 0);
         this.quaternion.setFromEuler(this.euler);
@@ -229,9 +261,7 @@ export class PickupsView {
         this.quaternion.setFromEuler(this.euler);
         this.scale.setScalar(1);
         this.matrix.compose(this.position, this.quaternion, this.scale);
-        this.marbleColor.setHex(
-          hazard.kind === 'homing-marble' ? 0xf2382c : 0x3ec6e8,
-        );
+        this.marbleColor.setHex(0xf2382c);
         this.marbles.setColorAt(marbleCount, this.marbleColor);
         this.marbles.setMatrixAt(marbleCount++, this.matrix);
       }
@@ -239,9 +269,11 @@ export class PickupsView {
 
     this.marbles.count = marbleCount;
     this.legos.count = legoCount;
+    this.blasts.count = blastCount;
     // Even nothing would cost a draw call
     this.marbles.visible = marbleCount > 0;
     this.legos.visible = legoCount > 0;
+    this.blasts.visible = blastCount > 0;
     if (marbleCount > 0) {
       this.marbles.instanceMatrix.needsUpdate = true;
       if (this.marbles.instanceColor) {
@@ -249,6 +281,7 @@ export class PickupsView {
       }
     }
     if (legoCount > 0) this.legos.instanceMatrix.needsUpdate = true;
+    if (blastCount > 0) this.blasts.instanceMatrix.needsUpdate = true;
   }
 
   dispose(): void {
@@ -258,6 +291,7 @@ export class PickupsView {
     this.nuts.dispose();
     this.marbles.dispose();
     this.legos.dispose();
+    this.blasts.dispose();
     for (const geometry of this.ownedGeometries) geometry.dispose();
     for (const material of this.ownedMaterials) material.dispose();
     for (const texture of this.ownedTextures) texture.dispose();

@@ -8,6 +8,7 @@ import {
 } from '../../sim/track';
 import {
   AQUARIUM_TRACK,
+  ATTIC_TRACK,
   LIVING_ROOM_TRACK,
   SNACK_TRACK,
   TRACKS,
@@ -27,6 +28,7 @@ const CLEARANCE = 3;
 /** Steam, darkness and light get out of the way. */
 const NOTHING_SOLID = new Set([
   'room_door_steam',
+  'room_sunbeams',
   'bed_darkness',
   'torch_beam',
 ]);
@@ -119,6 +121,7 @@ describe('atmosphere of a room', () => {
     { definition: SNACK_TRACK, place: new THREE.Vector3(0, 5, 0) },
     { definition: AQUARIUM_TRACK, place: new THREE.Vector3(40, 9, 20) },
     { definition: LIVING_ROOM_TRACK, place: new THREE.Vector3(6, 5, -30) },
+    { definition: ATTIC_TRACK, place: new THREE.Vector3(0, 5, 45) },
   ])('is clear in the first room of $definition.name', (example) => {
     const { room, lookFrom } = openRoom(example.definition);
     const { haze, hemi, sun } = lookFrom(example.place);

@@ -41,12 +41,19 @@ export function RaceMessage({
   }
   if (showGlobalCountdown && (countdown > 0 || isStarting)) {
     return (
-      <p
-        key={countdown}
-        className="outlined-text count-pop text-8xl font-black text-amber-300"
-      >
-        {countdown > 0 ? countdown : 'Start!'}
-      </p>
+      <div className="flex flex-col items-center">
+        <p
+          key={countdown}
+          className="outlined-text count-pop text-8xl font-black text-amber-300"
+        >
+          {countdown > 0 ? countdown : 'Start!'}
+        </p>
+        {countdown === 1 && (
+          <span className="mt-1 rounded-full bg-slate-950/75 px-3 py-0.5 text-sm font-bold text-amber-200">
+            Plyn teď = startovní turbo!
+          </span>
+        )}
+      </div>
     );
   }
   if (lapsCompleted >= totalLaps) {

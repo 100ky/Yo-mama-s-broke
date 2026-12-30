@@ -95,6 +95,8 @@ const BOOST_BONUS_SPEED = 9.5;
 const BOOST_ACCELERATION = 46;
 const BOOST_PAD_TICKS = 52;
 const MINI_BOOST_TICKS = 16;
+const START_BOOST_TICKS = 36;
+const START_WINDOW_TICKS = 42;
 const SPRING_BOOST_TICKS = 90;
 const WRENCH_BOOST_TICKS = 60;
 const WRENCH_SHIELD_TICKS = 120;
@@ -114,10 +116,18 @@ const PICKUP_RADIUS = 2.1;
 const PICKUP_HEIGHT = 2.2;
 const HAZARD_RADIUS = 1.85;
 const MARBLE_SPEED = 46;
-const MARBLE_LIFETIME = 300;
+const HOMING_MARBLE_LIFETIME = 600;
 const LEGO_LIFETIME = 1200;
-const HOMING_RANGE = 55;
-const HOMING_LATERAL_STEP = 0.24;
+const HOMING_RANGE = 120;
+const HOMING_LATERAL_STEP = 0.28;
+const BOMB_RADIUS = 14;
+const BOMB_MAX_DY = 4.5;
+const BOMB_MIN_PUSH = 16;
+const BOMB_MAX_PUSH = 24;
+const BOMB_LIFT_SPEED = 6.5;
+const BOMB_STUN_TICKS = 45;
+const BOMB_DAMAGE = 14;
+const BOMB_BLAST_TICKS = 22;
 const PART_BITS = 4;
 const SPARE_PART_COUNT = 12;
 /** Gap between a rolling car and the road, so that they do not collide [m]. */
@@ -213,6 +223,8 @@ interface CarEntity {
   stunTicks: number;
   impactCooldownTicks: number;
   prevUseItem: boolean;
+  heldThrottleEarly: boolean;
+  timedStartBoost: boolean;
   laps: LapTracker;
 }
 
@@ -303,10 +315,10 @@ export class SimulationWorld {
    * pickups lie elsewhere only with another seed. Rebuilding instead of resetting
    * fields means no state can leak into the next race.
    */
-  restart(seed = this.seed): SimulationWorld {
+  restart(seed = this.seed, builds = this.builds): SimulationWorld {
     const carIds = this.cars.map(({ id }) => id);
     this.dispose();
-    return new SimulationWorld(this.track, carIds, seed, this.builds);
+    return new SimulationWorld(this.track, carIds, seed, builds);
   }
 
   private buildTrackColliders(): void {
@@ -645,6 +657,8 @@ export class SimulationWorld {
       stunTicks: 0,
       impactCooldownTicks: 0,
       prevUseItem: false,
+      heldThrottleEarly: false,
+      timedStartBoost: false,
       laps: new LapTracker(this.track, spot.x, spot.z),
     };
   }
@@ -941,11 +955,39 @@ export class SimulationWorld {
   private rollItem(car: CarEntity): ItemKind {
     const broken = countBrokenParts(car.damageMask);
     const r = this.prng.next();
-    if (broken >= 2 && r < 0.3) return 'magnet-wrench';
-    if (r < 0.24) return 'marble';
-    if (r < 0.46) return 'homing-marble';
-    if (r < 0.68) return 'lego';
-    if (r < 0.88) return 'spring-boost';
+    if (broken >= 2 && r < 0.28) return 'magnet-wrench';
+
+    if (this.cars.length >= 3) {
+      let rank = 1;
+      for (const other of this.cars) {
+        if (other !== car && other.laps.progress > car.laps.progress) {
+          rank += 1;
+        }
+      }
+      if (rank === 1) {
+        // Leader gets mostly defensive / area-denial items
+        if (r < 0.28) return 'shield';
+        if (r < 0.56) return 'lego';
+        if (r < 0.78) return 'bomb';
+        if (r < 0.9) return 'spring-boost';
+        if (r < 0.96) return 'homing-marble';
+        return 'magnet-wrench';
+      }
+      if (rank >= this.cars.length - 1) {
+        // Back of pack gets comeback items and rarely a shield
+        if (r < 0.34) return 'homing-marble';
+        if (r < 0.62) return 'spring-boost';
+        if (r < 0.8) return 'magnet-wrench';
+        if (r < 0.95) return 'bomb';
+        return 'shield';
+      }
+    }
+
+    if (r < 0.2) return 'bomb';
+    if (r < 0.39) return 'homing-marble';
+    if (r < 0.56) return 'lego';
+    if (r < 0.73) return 'spring-boost';
+    if (r < 0.9) return 'shield';
     return 'magnet-wrench';
   }
 
@@ -960,8 +1002,14 @@ export class SimulationWorld {
         if (b.carry || b.shieldTicks > 0 || b.stunTicks > 0) continue;
         const posB = b.body.translation();
         if (Math.hypot(posA.x - posB.x, posA.z - posB.z) < 2.6) {
-          b.stunTicks = 35;
-          this.damageCar(b, 12, 1);
+          if (b.heldItem === 'shield') {
+            b.heldItem = null;
+            // Brief grace so the same multi-tick contact doesn't immediately re-hit
+            b.shieldTicks = Math.max(b.shieldTicks, 30);
+          } else {
+            b.stunTicks = 35;
+            this.damageCar(b, 12, 1);
+          }
         }
       }
     }
@@ -1036,10 +1084,63 @@ export class SimulationWorld {
     }
   }
 
+  private detonateBomb(owner: CarEntity, ownerIndex: number): void {
+    const posA = owner.body.translation();
+    this.hazards.push({
+      id: this.nextHazardId++,
+      kind: 'bomb-blast',
+      ownerIndex,
+      distance: owner.laps.position.distance,
+      lateral: owner.laps.position.lateral,
+      position: { x: posA.x, y: posA.y + 0.3, z: posA.z },
+      yaw: 0,
+      lifeTicks: BOMB_BLAST_TICKS,
+      safeTicks: 0,
+    });
+
+    for (let i = 0; i < this.cars.length; i += 1) {
+      if (i === ownerIndex) continue;
+      const other = this.cars[i];
+      if (other.carry) continue;
+      const posB = other.body.translation();
+      const dx = posB.x - posA.x;
+      const dz = posB.z - posA.z;
+      const dy = Math.abs(posB.y - posA.y);
+      const dist = Math.hypot(dx, dz);
+      if (dist > BOMB_RADIUS || dy > BOMB_MAX_DY) continue;
+      if (other.shieldTicks > 0) continue;
+      if (other.heldItem === 'shield') {
+        other.heldItem = null;
+        continue;
+      }
+      const dirX = dist > 1e-3 ? dx / dist : Math.cos(owner.yaw);
+      const dirZ = dist > 1e-3 ? dz / dist : -Math.sin(owner.yaw);
+      const prox = 1 - dist / BOMB_RADIUS;
+      const push = BOMB_MIN_PUSH + (BOMB_MAX_PUSH - BOMB_MIN_PUSH) * prox;
+      const vel = other.body.linvel();
+      other.body.setLinvel(
+        {
+          x: vel.x * 0.35 + dirX * push,
+          y: Math.max(vel.y, 0) + BOMB_LIFT_SPEED,
+          z: vel.z * 0.35 + dirZ * push,
+        },
+        true,
+      );
+      other.stunTicks = Math.max(other.stunTicks, BOMB_STUN_TICKS);
+      this.damageCar(other, BOMB_DAMAGE, 1);
+    }
+  }
+
   private triggerItem(car: CarEntity, ownerIndex: number): void {
     const item = car.heldItem;
     if (!item) return;
     car.heldItem = null;
+
+    if (item === 'shield') return;
+    if (item === 'bomb') {
+      this.detonateBomb(car, ownerIndex);
+      return;
+    }
 
     if (item === 'spring-boost') {
       car.boostTicks = Math.max(
@@ -1075,7 +1176,7 @@ export class SimulationWorld {
       lateral: car.laps.position.lateral,
       position: { x: pt.x, y: pt.y + (isBehind ? 0.35 : 0.55), z: pt.z },
       yaw: getYaw(sample),
-      lifeTicks: isBehind ? LEGO_LIFETIME : MARBLE_LIFETIME,
+      lifeTicks: isBehind ? LEGO_LIFETIME : HOMING_MARBLE_LIFETIME,
       safeTicks: 30,
     });
   }
@@ -1091,38 +1192,42 @@ export class SimulationWorld {
         continue;
       }
 
-      if (hazard.kind === 'marble' || hazard.kind === 'homing-marble') {
+      if (hazard.kind === 'bomb-blast') {
+        hazard.yaw = 1 - hazard.lifeTicks / BOMB_BLAST_TICKS;
+        continue;
+      }
+
+      if (hazard.kind === 'homing-marble') {
         hazard.distance = (hazard.distance + MARBLE_SPEED * FIXED_DT) % length;
-        if (hazard.kind === 'homing-marble') {
-          let bestAhead = HOMING_RANGE;
-          let targetLateral = hazard.lateral;
-          for (let i = 0; i < this.cars.length; i += 1) {
-            const other = this.cars[i];
-            if (
-              other.carry ||
-              (i === hazard.ownerIndex && hazard.safeTicks > 0)
-            ) {
-              continue;
-            }
-            const ahead =
-              (((other.laps.position.distance - hazard.distance) % length) +
-                length) %
-              length;
-            if (ahead > 0 && ahead < bestAhead) {
-              bestAhead = ahead;
-              targetLateral = other.laps.position.lateral;
-            }
+        let bestAhead = HOMING_RANGE;
+        let targetLateral = hazard.lateral;
+        for (let i = 0; i < this.cars.length; i += 1) {
+          const other = this.cars[i];
+          if (
+            other.carry ||
+            other.laps.isFinished ||
+            (i === hazard.ownerIndex && hazard.safeTicks > 0)
+          ) {
+            continue;
           }
-          const delta = targetLateral - hazard.lateral;
-          hazard.lateral += Math.max(
-            -HOMING_LATERAL_STEP,
-            Math.min(HOMING_LATERAL_STEP, delta),
-          );
-          hazard.lateral = Math.max(
-            -roadHalfWidth + 0.6,
-            Math.min(roadHalfWidth - 0.6, hazard.lateral),
-          );
+          const ahead =
+            (((other.laps.position.distance - hazard.distance) % length) +
+              length) %
+            length;
+          if (ahead > 0 && ahead < bestAhead) {
+            bestAhead = ahead;
+            targetLateral = other.laps.position.lateral;
+          }
         }
+        const delta = targetLateral - hazard.lateral;
+        hazard.lateral += Math.max(
+          -HOMING_LATERAL_STEP,
+          Math.min(HOMING_LATERAL_STEP, delta),
+        );
+        hazard.lateral = Math.max(
+          -roadHalfWidth + 0.6,
+          Math.min(roadHalfWidth - 0.6, hazard.lateral),
+        );
         const sample = this.sampleAtDistance(hazard.distance);
         const pt = offsetFromCentre(sample, hazard.lateral);
         hazard.position = { x: pt.x, y: pt.y + 0.55, z: pt.z };
@@ -1140,7 +1245,11 @@ export class SimulationWorld {
         const dy = Math.abs(pos.y - CAR_RADIUS - (hazard.position.y - 0.4));
         if (dx * dx + dz * dz <= HAZARD_RADIUS * HAZARD_RADIUS && dy <= 2.2) {
           hit = true;
-          if (car.shieldTicks <= 0) {
+          if (car.shieldTicks > 0) {
+            // Active wrench invulnerability already protects the car
+          } else if (car.heldItem === 'shield') {
+            car.heldItem = null;
+          } else {
             car.stunTicks = STUN_TICKS;
             const vel = car.body.linvel();
             car.body.setLinvel(
@@ -1189,10 +1298,30 @@ export class SimulationWorld {
   }
 
   private driveCar(car: CarEntity, input: CarInput): void {
-    const isRaceRunning = this.getCountdownTicks() === 0;
+    const ticksLeft = this.getCountdownTicks();
+    const isRaceRunning = ticksLeft === 0;
     const usePressed = Boolean(input.useItem);
     const useTriggered = usePressed && !car.prevUseItem;
     car.prevUseItem = usePressed;
+
+    if (!isRaceRunning) {
+      if (ticksLeft > START_WINDOW_TICKS + 4 && input.throttle > 0.5) {
+        car.heldThrottleEarly = true;
+      } else if (
+        ticksLeft >= 1 &&
+        ticksLeft <= START_WINDOW_TICKS &&
+        !car.heldThrottleEarly &&
+        input.throttle > 0.5
+      ) {
+        car.timedStartBoost = true;
+      }
+    } else if (car.timedStartBoost) {
+      car.boostTicks = Math.max(car.boostTicks, START_BOOST_TICKS);
+      car.timedStartBoost = false;
+      car.heldThrottleEarly = false;
+    } else if (car.heldThrottleEarly) {
+      car.heldThrottleEarly = false;
+    }
 
     if (car.shieldTicks > 0) car.shieldTicks -= 1;
     if (car.impactCooldownTicks > 0) car.impactCooldownTicks -= 1;

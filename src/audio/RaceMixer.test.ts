@@ -288,7 +288,7 @@ describe('RaceMixer', () => {
   it('plays item, boost, breakage, repair, and spinOut cues on transitions', () => {
     const mixer = listen(race());
     mixer.update(
-      race({ [PLAYER]: { isBoosting: true, heldItem: 'marble' } }),
+      race({ [PLAYER]: { isBoosting: true, heldItem: 'bomb' } }),
       true,
     );
     expect(names(mixer)).toEqual(['boost', 'pickup']);
@@ -300,6 +300,15 @@ describe('RaceMixer', () => {
     expect(names(mixer)).toEqual(['spinOut', 'partOff']);
 
     mixer.update(race({ [PLAYER]: { damageMask: 0, isStunned: false } }), true);
+    expect(names(mixer)).toEqual(['repair']);
+
+    mixer.update(race({ [PLAYER]: { heldItem: 'shield' } }), true);
+    expect(names(mixer)).toEqual(['pickup']);
+
+    mixer.update(
+      race({ [PLAYER]: { heldItem: null, isStunned: false } }),
+      true,
+    );
     expect(names(mixer)).toEqual(['repair']);
   });
 });

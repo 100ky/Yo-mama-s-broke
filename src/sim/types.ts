@@ -40,10 +40,15 @@ export type CarInput = Pick<InputCommand, 'throttle' | 'steer' | 'drift'> & {
 };
 
 export type ItemKind =
-  'marble' | 'homing-marble' | 'lego' | 'spring-boost' | 'magnet-wrench';
+  | 'bomb'
+  | 'homing-marble'
+  | 'lego'
+  | 'spring-boost'
+  | 'magnet-wrench'
+  | 'shield';
 
 export type PickupKind = 'item-box' | 'screw' | 'nut';
-export type HazardKind = 'marble' | 'homing-marble' | 'lego';
+export type HazardKind = 'homing-marble' | 'lego' | 'bomb-blast';
 
 export interface PickupSnapshot {
   id: number;

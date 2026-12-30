@@ -30,7 +30,7 @@ export class LocalSession implements SessionDriver {
   private readonly racers: readonly RacerDefinition[];
   private readonly playerIndices: readonly number[];
   private readonly seed: number;
-  private readonly builds?: readonly CarBuild[];
+  private builds?: readonly CarBuild[];
   private races = 0;
   private world: SimulationWorld | null = null;
   private bots: readonly BotController[] = [];
@@ -71,11 +71,15 @@ export class LocalSession implements SessionDriver {
     );
   }
 
+  setBuilds(builds: readonly CarBuild[]): void {
+    this.builds = builds;
+  }
+
   restart(): void {
     if (!this.world) {
       throw new Error('LocalSession.restart() called before init()');
     }
-    this.lineUp(this.world.restart(this.raceSeed));
+    this.lineUp(this.world.restart(this.raceSeed, this.builds));
   }
 
   private lineUp(world: SimulationWorld): void {

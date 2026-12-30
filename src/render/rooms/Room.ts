@@ -57,6 +57,8 @@ export function addWall(
 ): void {
   const tile = 20;
   const length = Math.hypot(toX - fromX, toZ - fromZ) / tile;
+  const shades: readonly [number, number, number, number] =
+    bottom <= FLOOR_Y + 0.5 ? [0.88, 0.88, 1, 1] : [0.96, 0.96, 1, 1];
   batch.addQuad(
     [
       { x: fromX, y: bottom, z: fromZ },
@@ -71,7 +73,14 @@ export function addWall(
       [length, top / tile],
       [0, top / tile],
     ],
+    shades,
   );
+}
+
+/** Floor footprint a rescuing child must stay outside of (e.g. tank, bathtub). */
+export interface KeepOutZone {
+  readonly x: Range;
+  readonly z: Range;
 }
 
 export interface RoomLighting {
@@ -90,6 +99,8 @@ export abstract class Room {
   abstract readonly lookouts: readonly Lookout[];
   /** Walls that hide a part of the flat. */
   readonly partitions: readonly Partition[] = [];
+  /** Floor areas a rescuing child must stand outside of. */
+  readonly keepOut: readonly KeepOutZone[] = [];
   readonly root = new THREE.Group();
   private readonly ownedGeometries: THREE.BufferGeometry[] = [];
   private readonly ownedMaterials: THREE.Material[] = [];
@@ -121,6 +132,22 @@ export abstract class Room {
     for (const tile of alongWalls?.buildTiles(SCENERY_TILE * 2) ?? []) {
       this.addGeometry('room_background', tile, material).receiveShadow = false;
     }
+  }
+
+  /** Soft additive shafts of daylight slanting in through a room window. */
+  protected addSunbeams(batch: SceneryBatch): void {
+    const material = new THREE.MeshBasicMaterial({
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.13,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      fog: false,
+    });
+    const mesh = this.addMesh('room_sunbeams', batch, material);
+    mesh.receiveShadow = false;
+    mesh.renderOrder = 1;
   }
 
   private addGeometry(

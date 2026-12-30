@@ -60,8 +60,14 @@ export class AudioManager {
     this.worker.postMessage(Howler.ctx?.sampleRate ?? 44100);
 
     this.unsubscribe = useGameStore.subscribe((state, previous) => {
-      if (state.racers !== previous.racers) {
-        this.mixer = new RaceMixer(state.racers);
+      if (
+        state.racers !== previous.racers ||
+        state.online?.playerId !== previous.online?.playerId
+      ) {
+        this.mixer = new RaceMixer(
+          state.racers,
+          state.online ? [state.online.playerId] : undefined,
+        );
         this.loopIds.clear();
         this.lastLoopState.clear();
         this.unlock();
