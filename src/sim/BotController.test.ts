@@ -28,7 +28,7 @@ async function race(
   const world = await SimulationWorld.create(onTrack, ids);
   try {
     let latest = world.getSnapshot();
-    while (!isOver(latest) && latest.race.timeMs < 60_000) {
+    while (!isOver(latest) && latest.race.timeMs < 90_000) {
       const snapshot = latest;
       latest = world.step(drivers.map((drive) => drive(snapshot)));
     }

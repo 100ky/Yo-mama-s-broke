@@ -3,6 +3,7 @@ import type { CarSnapshot, Vec3 } from '../../sim/types';
 import type { Lookout } from '../children/Children';
 import { SCENERY_TILE, type SceneryBatch } from '../SceneryBatch';
 import { disposeTexture } from '../textures';
+import type { Partition } from './RoomCuller';
 
 /*
  * Rooms are built at the scale of a toy car, 1 unit = 3.125 cm (1:32). Furniture
@@ -87,6 +88,8 @@ export interface RoomLighting {
 export abstract class Room {
   /** Where children turn up to watch the race. */
   abstract readonly lookouts: readonly Lookout[];
+  /** Walls that hide a part of the flat. */
+  readonly partitions: readonly Partition[] = [];
   readonly root = new THREE.Group();
   private readonly ownedGeometries: THREE.BufferGeometry[] = [];
   private readonly ownedMaterials: THREE.Material[] = [];

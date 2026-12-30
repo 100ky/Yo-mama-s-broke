@@ -3,16 +3,38 @@ import { createPrng } from '../../sim/prng';
 import type { Lookout } from '../children/Children';
 import { SceneryBatch } from '../SceneryBatch';
 import {
+  createBedroomWallpaperTexture,
   createLinoTexture,
   createParquetTexture,
   createRagRugTexture,
   createRugTexture,
+  createStagPaintingTexture,
   createTestCardTexture,
   createWallpaperTexture,
 } from '../textures';
-import { createDoor, place } from './furniture';
+import { addThingsUnderBed, BedLife, getDarkness, getWayOut } from './Bed';
+import {
+  addBedroomScenery,
+  addBedroomWalls,
+  addPainting,
+  BEDROOM_EAST,
+  BEDROOM_WEST,
+  BEDROOM_WINDOW,
+} from './bedroom';
+import { createDoor, createWindowView, place } from './furniture';
 import { addToys } from './livingRoomToys';
-import { addBoxes, addFloor, addWall, FLOOR_Y, Room, WHITE } from './Room';
+import {
+  addBoxes,
+  addFloor,
+  addWall,
+  type Box,
+  FLOOR_Y,
+  type Range,
+  Room,
+  type RoomLighting,
+  WHITE,
+} from './Room';
+import type { Partition } from './RoomCuller';
 
 const RUG_Y = -0.045;
 const NORTH = -86;
@@ -36,6 +58,20 @@ const HALL_DOORS: readonly (readonly [from: number, to: number])[] = [
   [-60, -35],
   [0, 24],
 ];
+/** Double door from the hallway to the bedroom, for both ways of the track. */
+const BEDROOM_DOOR: Range = [-26, 26];
+/** The bedroom is not drawn from any further; on the lap one only gets closer [m]. */
+const BEDROOM_REACH = 160;
+const PARTITIONS: readonly Partition[] = [
+  { x: (DIVIDER_WEST + DIVIDER_EAST) / 2, doorways: DOORS },
+  { x: (HALL_WEST + HALL_EAST) / 2, doorways: HALL_DOORS },
+  // From the start one could see a sliver of the bed through three doors in a row
+  {
+    x: (EAST + BEDROOM_WEST) / 2,
+    doorways: [BEDROOM_DOOR],
+    reach: BEDROOM_REACH,
+  },
+];
 
 const color = (hex: number) => new THREE.Color(hex);
 const CREAM = color(0xece2c6);
@@ -50,6 +86,9 @@ const SKIRTING = color(0x5f3d26);
 const SOFA = color(0xb35f2a);
 const SOFA_LIGHT = color(0xc8783a);
 const KITCHEN_WALL = color(0xcdd4b0);
+const UNDER_BED = color(0x17120f);
+/** Haze in front of the way out, as bright as the day behind it. */
+const DAYLIGHT = color(0xe0c594);
 const KITCHEN_FRONT = color(0x9dbdb6);
 const WORKTOP = color(0x9a7a58);
 const BOOK_COLORS = [
@@ -65,8 +104,8 @@ const LOOKOUTS: readonly Lookout[] = [
     faces: [-50, 40],
     posture: 'lying',
     hands: 'chin',
-    from: 440,
-    to: 108,
+    from: 790,
+    to: 112,
   },
   // At the end of the sofa
   {
@@ -85,7 +124,7 @@ const LOOKOUTS: readonly Lookout[] = [
     faces: [6, -20],
     posture: 'lying',
     hands: 'chin',
-    from: 140,
+    from: 148,
     to: 290,
   },
   // By the balcony door in the kitchen
@@ -95,15 +134,39 @@ const LOOKOUTS: readonly Lookout[] = [
     faces: [96, 36],
     posture: 'lying',
     hands: 'chin',
-    from: 480,
-    to: 610,
+    from: 690,
+    to: 829,
+  },
+  // Peeking under the lifted duvet from the other side of the bed
+  {
+    x: 252,
+    z: -49,
+    faces: [250, -14],
+    posture: 'lying',
+    hands: 'chin',
+    from: 440,
+    to: 630,
   },
 ];
 
-/** The flat around LIVING_ROOM_TRACK: living room, kitchen and retro hallway. */
+/** Frame of a doorway through a wall, with a threshold under the track. */
+function getDoorFrame([west, east]: Range, [from, to]: Range): Box[] {
+  const frame = [west - 0.8, east + 0.8] as const;
+  return [
+    [frame, [FLOOR_Y, DOOR_TOP], [from - 1.6, from], CREAM],
+    [frame, [FLOOR_Y, DOOR_TOP], [to, to + 1.6], CREAM],
+    [frame, [DOOR_TOP, DOOR_TOP + 2.4], [from - 1.6, to + 1.6], CREAM],
+    [frame, [FLOOR_Y, -0.03], [from, to], OAK],
+  ];
+}
+
+/** The flat around LIVING_ROOM_TRACK: living room, kitchen, hallway and bedroom. */
 export class LivingRoom extends Room {
   readonly lookouts = LOOKOUTS;
+  override readonly partitions = PARTITIONS;
   private readonly prng = createPrng(20);
+  private readonly bedLife = new BedLife();
+  private readonly underBed = new THREE.Color();
 
   constructor() {
     super();
@@ -122,6 +185,7 @@ export class LivingRoom extends Room {
     this.addKitchen(background);
     this.addHallway(background);
     this.addFurniture(furniture, background);
+    this.addBedroom();
   }
 
   private pick(colors: readonly THREE.Color[]): THREE.Color {
@@ -158,7 +222,7 @@ export class LivingRoom extends Room {
     const hallFloor = new SceneryBatch();
     addFloor(
       hallFloor,
-      [(HALL_WEST + HALL_EAST) / 2, EAST],
+      [(HALL_WEST + HALL_EAST) / 2, BEDROOM_EAST],
       [NORTH, SOUTH],
       FLOOR_Y,
       (x, z) => [(x + z) / plankTile, (x - z) / plankTile],
@@ -183,6 +247,11 @@ export class LivingRoom extends Room {
       (x + 68) / ring,
       (z + 20) / ring,
     ]);
+    // The other one from the same shop lies in front of the bed
+    addFloor(rug, [180, 220.5], [-40.5, 40.5], RUG_Y, (x, z) => [
+      (x - 180) / ring,
+      (z + 40.5) / ring,
+    ]);
     this.addMesh('room_rug', rug, this.texturedMaterial(createRugTexture()));
   }
 
@@ -201,13 +270,35 @@ export class LivingRoom extends Room {
     addWall(papered, [WEST, NORTH], [DIVIDER_WEST, NORTH], WHITE);
     addWall(papered, [DIVIDER_WEST, SOUTH], [WEST, SOUTH], WHITE);
     addWall(painted, [DIVIDER_EAST, NORTH], [EAST, NORTH], KITCHEN_WALL);
-    addWall(painted, [EAST, NORTH], [EAST, SOUTH], KITCHEN_WALL);
+    const [doorFrom, doorTo] = BEDROOM_DOOR;
+    addWall(painted, [EAST, NORTH], [EAST, doorFrom], KITCHEN_WALL);
+    addWall(painted, [EAST, doorFrom], [EAST, doorTo], KITCHEN_WALL, DOOR_TOP);
+    addWall(painted, [EAST, doorTo], [EAST, SOUTH], KITCHEN_WALL);
+    addBoxes(painted, [
+      ...getDoorFrame([EAST, BEDROOM_WEST], BEDROOM_DOOR),
+      [
+        [BEDROOM_WEST, BEDROOM_WEST + 0.6],
+        [FLOOR_Y, 2.6],
+        [NORTH, doorFrom - 1.6],
+        SKIRTING,
+      ],
+      [
+        [BEDROOM_WEST, BEDROOM_WEST + 0.6],
+        [FLOOR_Y, 2.6],
+        [doorTo + 1.6, SOUTH],
+        SKIRTING,
+      ],
+    ]);
     addWall(painted, [EAST, SOUTH], [DIVIDER_EAST, SOUTH], KITCHEN_WALL);
     addSkirting([WEST, WEST + 0.6], [NORTH, SOUTH]);
     addSkirting([WEST, DIVIDER_WEST], [NORTH, NORTH + 0.6]);
     addSkirting([WEST, DIVIDER_WEST], [SOUTH - 0.6, SOUTH]);
     addSkirting([DIVIDER_EAST, EAST], [NORTH, NORTH + 0.6]);
-    addSkirting([EAST - 0.6, EAST], [NORTH, SOUTH]);
+    addSkirting([EAST - 0.6, EAST], [NORTH, doorFrom - 1.6]);
+    addSkirting([EAST - 0.6, EAST], [doorTo + 1.6, SOUTH]);
+    addSkirting([BEDROOM_WEST, BEDROOM_EAST], [NORTH, NORTH + 0.6]);
+    addSkirting([BEDROOM_WEST, BEDROOM_EAST], [SOUTH - 0.6, SOUTH]);
+    addSkirting([BEDROOM_EAST - 0.6, BEDROOM_EAST], [NORTH, SOUTH]);
 
     const addDivider = (minZ: number, maxZ: number, bottom?: number) => {
       const west = DIVIDER_WEST;
@@ -259,16 +350,7 @@ export class LivingRoom extends Room {
       addSkirting([HALL_WEST - 0.6, HALL_EAST + 0.6], [hallFrom, from]);
       addHallDivider(from, to, DOOR_TOP);
       hallFrom = to;
-      const frame = [HALL_WEST - 0.8, HALL_EAST + 0.8] as const;
-      painted.addBox(frame, [FLOOR_Y, DOOR_TOP], [from - 1.6, from], CREAM);
-      painted.addBox(frame, [FLOOR_Y, DOOR_TOP], [to, to + 1.6], CREAM);
-      painted.addBox(
-        frame,
-        [DOOR_TOP, DOOR_TOP + 2.4],
-        [from - 1.6, to + 1.6],
-        CREAM,
-      );
-      painted.addBox(frame, [FLOOR_Y, -0.03], [from, to], OAK);
+      addBoxes(painted, getDoorFrame([HALL_WEST, HALL_EAST], [from, to]));
     }
     addHallDivider(hallFrom, SOUTH);
     addSkirting([HALL_WEST - 0.6, HALL_EAST + 0.6], [hallFrom, SOUTH]);
@@ -530,15 +612,15 @@ export class LivingRoom extends Room {
     place(batch, createDoor(VENEER, VENEER_DARK), 144, FLOOR_Y, NORTH, 0);
     batch.addBox([132, 156], [FLOOR_Y, 0.08], [NORTH + 2, NORTH + 12], SOFA);
 
-    // Coat rack and hanging retro coats on the east wall (clear of road at x = 158)
+    // Coat rack and hanging retro coats between the entrance and the bedroom
     addBoxes(batch, [
-      [[EAST - 1.4, EAST], [26, 48], [-34, -2], VENEER],
-      [[EAST - 5, EAST], [47, 48.5], [-34, -2], OAK],
+      [[EAST - 1.4, EAST], [26, 48], [-70, -38], VENEER],
+      [[EAST - 5, EAST], [47, 48.5], [-70, -38], OAK],
     ]);
     for (const [cz, coat] of [
-      [-28, SOFA],
-      [-20, color(0x3f5f68)],
-      [-12, color(0x6d5a3b)],
+      [-64, SOFA],
+      [-56, color(0x3f5f68)],
+      [-48, color(0x6d5a3b)],
     ] as const) {
       batch.addBox(
         [EAST - 5.2, EAST - 1.8],
@@ -581,6 +663,44 @@ export class LivingRoom extends Room {
     }
   }
 
+  private addBedroom(): void {
+    const papered = new SceneryBatch();
+    addBedroomWalls(papered, BEDROOM_DOOR, DOOR_TOP);
+    this.addMesh(
+      'room_bedroom_wallpaper',
+      papered,
+      this.texturedMaterial(createBedroomWallpaperTexture()),
+    );
+    const painting = new SceneryBatch();
+    addPainting(painting);
+    this.addMesh(
+      'room_stag',
+      painting,
+      this.texturedMaterial(createStagPaintingTexture()),
+    );
+    const view = new SceneryBatch();
+    const { x, y, size } = BEDROOM_WINDOW;
+    place(view, createWindowView(size), x, y, SOUTH, Math.PI);
+    this.addMesh(
+      'room_bedroom_view',
+      view,
+      new THREE.MeshBasicMaterial({ vertexColors: true }),
+    );
+
+    const underBed = new SceneryBatch();
+    addThingsUnderBed(underBed);
+    this.addMesh(
+      'room_under_bed',
+      underBed,
+      new THREE.MeshLambertMaterial({ vertexColors: true }),
+    );
+    const near = new SceneryBatch();
+    const alongWalls = new SceneryBatch();
+    addBedroomScenery(near, alongWalls, BEDROOM_DOOR);
+    this.addFurniture(near, alongWalls);
+    this.root.add(this.bedLife.root);
+  }
+
   /** Glazed almost to the floor, the only place where the outside shows. */
   private addBalconyDoor(batch: SceneryBatch): void {
     const wall = SOUTH;
@@ -614,5 +734,33 @@ export class LivingRoom extends Room {
       glass,
       new THREE.MeshBasicMaterial({ vertexColors: true }),
     );
+  }
+
+  /** It gets dark under the bed; the rest of the flat stays as it is. */
+  override animate(
+    dt: number,
+    camera: THREE.Vector3,
+    haze: THREE.Fog,
+    clearHaze: THREE.Fog,
+    lighting?: RoomLighting,
+  ): void {
+    this.bedLife.animate(dt, camera);
+    const dark = getDarkness(camera);
+    if (dark === 0) return;
+    const { lerp } = THREE.MathUtils;
+    const wayOut = getWayOut(camera);
+    this.underBed.lerpColors(UNDER_BED, DAYLIGHT, wayOut);
+    haze.color.lerpColors(clearHaze.color, this.underBed, dark);
+    haze.near = lerp(clearHaze.near, lerp(8, 24, wayOut), dark);
+    haze.far = lerp(clearHaze.far, lerp(100, 116, wayOut), dark);
+    if (lighting) {
+      lighting.hemi.intensity = lerp(lighting.baseHemiIntensity, 0.5, dark);
+      lighting.sun.intensity = lerp(lighting.baseSunIntensity, 0.2, dark);
+    }
+  }
+
+  override dispose(): void {
+    super.dispose();
+    this.bedLife.dispose();
   }
 }

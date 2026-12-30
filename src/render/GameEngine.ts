@@ -26,6 +26,8 @@ const SHADOW_LEAD = 22;
 /** High enough above the furniture, steep enough to keep the start sunlit. */
 const SUN_OFFSET = new THREE.Vector3(72, 120, 30);
 const CLEAR_HAZE = new THREE.Fog(0xd2b98e, 60, 420);
+/** Nobody sees any further, not even in clear air [m]. */
+const MAX_REACH = 300;
 const MAX_DPR_TOUCH = 1.5;
 const MAX_DPR_DESKTOP = 2.0;
 const SOFTWARE_GPU_PATTERN = /swiftshader|llvmpipe|software|basic render|warp/i;
@@ -436,6 +438,7 @@ export class GameEngine {
       );
       this.renderer.setViewport(0, bottomHeight, width, topHeight);
       this.renderer.setScissor(0, bottomHeight, width, topHeight);
+      this.fitReach(this.chase.camera);
       this.renderer.render(this.scene, this.chase.camera);
 
       this.setCameraAspect(
@@ -470,6 +473,7 @@ export class GameEngine {
       );
       this.renderer.setViewport(0, 0, width, bottomHeight);
       this.renderer.setScissor(0, 0, width, bottomHeight);
+      this.fitReach(this.secondChase.camera);
       this.renderer.render(this.scene, this.secondChase.camera);
     } else {
       this.renderer.setScissorTest(false);
@@ -521,6 +525,7 @@ export class GameEngine {
         CLEAR_HAZE,
         this.roomLighting,
       );
+      this.fitReach(this.chase.camera);
       this.renderer.render(this.scene, this.chase.camera);
     }
 
@@ -549,6 +554,17 @@ export class GameEngine {
   ): void {
     if (Math.abs(camera.aspect - aspect) <= 1e-4) return;
     camera.aspect = aspect;
+    camera.updateProjectionMatrix();
+  }
+
+  /**
+   * Behind its far end the haze hides everything, because the background has the
+   * same colour. What lies there does not have to be drawn at all.
+   */
+  private fitReach(camera: THREE.PerspectiveCamera): void {
+    const reach = Math.min(MAX_REACH, this.haze.far);
+    if (Math.abs(camera.far - reach) < 1) return;
+    camera.far = reach;
     camera.updateProjectionMatrix();
   }
 

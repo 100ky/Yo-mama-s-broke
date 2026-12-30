@@ -176,7 +176,7 @@ export interface GameStoreState {
   lastLapDeltaMs: number | null;
   p2LapTimesMs: readonly number[];
   p2LastLapDeltaMs: number | null;
-  /** Saved records by the id of the track; getBestLapMs picks the current one. */
+  /** Saved records of all tracks; getBestLapMs picks the current one. */
   bestLapsMs: Readonly<Record<string, number>>;
   /** The current race has set the record. */
   isNewRecord: boolean;
@@ -208,12 +208,17 @@ export interface GameStoreState {
   toggleMuted: () => void;
 }
 
+/** Where the record of a track is saved. A track with another layout has a new one. */
+function getRecordKey({ id, layout }: TrackDefinition): string {
+  return layout === undefined ? id : `${id}-${layout}`;
+}
+
 /** Record of the picked track [ms], null as long as there is none. */
 export function getBestLapMs({
   track,
   bestLapsMs,
-}: GameStoreState): number | null {
-  return bestLapsMs[track.id] ?? null;
+}: Pick<GameStoreState, 'track' | 'bestLapsMs'>): number | null {
+  return bestLapsMs[getRecordKey(track)] ?? null;
 }
 
 export function getPlayerToy({ racers }: GameStoreState): ToyKind {
@@ -658,7 +663,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
               lastLapDeltaMs: deltaMs,
             }),
         bestLapsMs: isRecord
-          ? { ...bestLapsMs, [track.id]: lapMs }
+          ? { ...bestLapsMs, [getRecordKey(track)]: lapMs }
           : bestLapsMs,
         isNewRecord: isNewRecord || isRecord,
       };

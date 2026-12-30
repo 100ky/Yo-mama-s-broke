@@ -15,6 +15,7 @@ import { OverheadBadges } from './OverheadBadges';
 import { PickupsView } from './PickupsView';
 import { createRoom } from './rooms/createRoom';
 import type { Room, RoomLighting } from './rooms/Room';
+import { RoomCuller } from './rooms/RoomCuller';
 import { TrackBuilder } from './TrackBuilder';
 import { createToyRig } from './toys/createToyRig';
 
@@ -36,6 +37,7 @@ export class Stage {
   private racerUpgrades: readonly UpgradeLevels[];
   private readonly room: Room;
   private readonly trackBuilder: TrackBuilder;
+  private readonly roomCuller: RoomCuller;
   private readonly pickupsView: PickupsView;
   private readonly debris: DebrisSystem;
   private readonly overheadBadges: OverheadBadges;
@@ -62,6 +64,10 @@ export class Stage {
 
     this.room = createRoom(definition, this.track);
     this.trackBuilder = new TrackBuilder(this.track);
+    this.roomCuller = new RoomCuller(this.room.partitions, [
+      this.room.root,
+      this.trackBuilder.root,
+    ]);
     this.pickupsView = new PickupsView();
     this.debris = new DebrisSystem();
     this.overheadBadges = new OverheadBadges(racers.length, this.playerIndices);
@@ -190,6 +196,7 @@ export class Stage {
     lighting?: RoomLighting,
   ): void {
     this.room.animate(dt, camera, haze, clearHaze, lighting);
+    this.roomCuller.update(camera);
     // Rivals that would hide the player's toy become see-through
     for (const rig of this.rigs) {
       rig.fadeNear(camera);

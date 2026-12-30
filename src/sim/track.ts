@@ -42,7 +42,11 @@ export type TrackObstacleKind =
   | 'tin-can'
   | 'milk-crate'
   | 'shoe-box'
-  | 'toy-tower';
+  | 'toy-tower'
+  | 'rubber-duck'
+  | 'toilet-roll'
+  | 'slipper'
+  | 'alarm-clock';
 
 export interface TrackObstacle {
   readonly distance: number;
@@ -77,6 +81,8 @@ export interface TrackModMarker {
 
 export interface TrackDefinition {
   id: string;
+  /** To be raised when the track gets so different that old lap records do not count. */
+  layout?: number;
   name: string;
   /** A few words for the menu. */
   note: string;
@@ -199,6 +205,10 @@ const SEARCH_WINDOW = 4;
 export const MOD_ZONE_FRACTIONS = [
   0.14, 0.25, 0.36, 0.47, 0.58, 0.69, 0.8, 0.89,
 ] as const;
+/** A zone needs this much road ahead of it [m]. */
+const ZONE_ROAD_AHEAD = 16;
+/** And this much behind it, so that nobody lands in it after a jump [m]. */
+const ZONE_ROAD_BEHIND = 45;
 
 function linePiece(
   fromX: number,
@@ -502,11 +512,12 @@ export function computeModZones(
   length: number,
 ): number[] {
   const count = samples.length;
-  const radius = Math.ceil(16 / spacing);
+  const ahead = Math.ceil(ZONE_ROAD_AHEAD / spacing);
+  const behind = Math.ceil(ZONE_ROAD_BEHIND / spacing);
   const isZoneSafe = (distance: number): boolean => {
     if (distance < 34 || distance > length - 34) return false;
     const center = Math.floor(distance / spacing) % count;
-    for (let offset = -radius; offset <= radius; offset += 1) {
+    for (let offset = -behind; offset <= ahead; offset += 1) {
       const idx = (center + offset + count) % count;
       if (!samples[idx].hasRoad) return false;
     }

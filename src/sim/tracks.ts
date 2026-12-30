@@ -1,10 +1,14 @@
 import type { TrackDefinition } from './track';
 
-/** One lap around the floor of the living room, kitchen and hallway. */
+/**
+ * One lap around the floor of the flat: the living room, kitchen, hallway and the
+ * bedroom, where the track turns around in the dark under the parents' bed.
+ */
 export const LIVING_ROOM_TRACK: TrackDefinition = {
   id: 'living-room',
+  layout: 2,
   name: 'Obývák',
-  note: 'Okruh obývákem, kuchyní i předsíní',
+  note: 'Celým bytem až pod postel k rodičům',
   laps: 3,
   roadHalfWidth: 5.5,
   corners: [
@@ -13,35 +17,57 @@ export const LIVING_ROOM_TRACK: TrackDefinition = {
     { x: -40, z: -4, radius: 11 },
     { x: -46, z: -50, radius: 14 },
     { x: 6, z: -52, radius: 12 },
+    { x: 6, z: -22, boost: true },
     { x: 6, z: 2, radius: 7.5 },
     { x: 21.5, z: 2, radius: 7.5 },
     { x: 24, z: -52, radius: 12 },
-    { x: 152, z: -46, radius: 18 },
-    { x: 152, z: 12, radius: 15 },
+    { x: 54, z: -51, boost: true },
+    { x: 144, z: -48, radius: 14 },
+    // Into the bedroom, around under the bed and back through the same door
+    { x: 144, z: -14, radius: 14 },
+    { x: 264, z: -15, radius: 15 },
+    { x: 264, z: 16, radius: 15 },
+    { x: 222, z: 15, boost: true },
     { x: 96, z: 12, radius: 14 },
     { x: 96, z: 48, radius: 16 },
     { x: 68, z: 48 },
   ],
   obstacles: [
     {
-      x: 156.1,
-      z: -20,
+      x: 129.8,
+      z: -45.9,
       halfWidth: 1.3,
       halfDepth: 1.15,
       height: 2.4,
       kind: 'shoe-box',
     },
     {
-      x: 147.9,
-      z: -4,
-      halfWidth: 1.3,
-      halfDepth: 1.15,
-      height: 2.4,
-      kind: 'shoe-box',
+      x: 209.5,
+      z: -17.2,
+      halfWidth: 1.35,
+      halfDepth: 2.3,
+      height: 2.2,
+      kind: 'slipper',
     },
     {
-      x: 126,
-      z: 16.1,
+      x: 241.6,
+      z: -12.2,
+      halfWidth: 1.5,
+      halfDepth: 1,
+      height: 3.6,
+      kind: 'alarm-clock',
+    },
+    {
+      x: 244.2,
+      z: 12.8,
+      halfWidth: 1.35,
+      halfDepth: 2.3,
+      height: 2.2,
+      kind: 'slipper',
+    },
+    {
+      x: 128.1,
+      z: 15.4,
       halfWidth: 1.3,
       halfDepth: 1.15,
       height: 2.4,
@@ -159,11 +185,15 @@ export const SNACK_TRACK: TrackDefinition = {
 
 export const AQUARIUM_WATER_Y = 22.5;
 
-/** Through a glass tunnel under the water, over it by a jump, and through a blanket fort. */
+/**
+ * Through a glass tunnel under the water, over it by a jump, through a blanket fort
+ * and up into the steamy bathroom, where another jump leads over the bathtub.
+ */
 export const AQUARIUM_TRACK: TrackDefinition = {
   id: 'aquarium',
+  layout: 2,
   name: 'Akvárium',
-  note: 'Pod vodou, skokem a bunkrem z dek',
+  note: 'Pod vodou, bunkrem a skokem přes vanu',
   laps: 3,
   roadHalfWidth: 5,
   waterY: AQUARIUM_WATER_Y,
@@ -180,8 +210,19 @@ export const AQUARIUM_TRACK: TrackDefinition = {
     { x: 0, z: 46, y: 21, radius: 13 },
     { x: -50, z: 46, y: 8.5, radius: 13 },
     { x: -50, z: 92, y: 0, radius: 15 },
-    { x: -116, z: 92, y: 0, radius: 16 },
-    { x: -116, z: 36, y: 0, radius: 15 },
+    // The ramp begins behind the blanket fort and goes on in the bathroom
+    { x: -104, z: 92, y: 0 },
+    { x: -230, z: 92, y: 20.5, radius: 15 },
+    // Along the bathtub and over the foam in it
+    { x: -230, z: 66, y: 21.6 },
+    { x: -230, z: 52, y: 24, jump: true },
+    { x: -230, z: 38, y: 22.3 },
+    { x: -230, z: 27, y: 21.4 },
+    { x: -230, z: -2, y: 19.5, radius: 15 },
+    // Back down on the floor of the children's room
+    { x: -134, z: -2, y: 0 },
+    { x: -116, z: -2, y: 0, radius: 13 },
+    { x: -116, z: 36, y: 0, radius: 13 },
     { x: -78, z: 36, y: 0, radius: 13 },
     { x: -78, z: 0, y: 0, radius: 9 },
   ],
@@ -195,7 +236,7 @@ export const AQUARIUM_TRACK: TrackDefinition = {
       kind: 'toy-tower',
     },
     {
-      x: -94,
+      x: -128,
       z: 89.6,
       halfWidth: 1.2,
       halfDepth: 1.2,
@@ -203,12 +244,28 @@ export const AQUARIUM_TRACK: TrackDefinition = {
       kind: 'toy-tower',
     },
     {
-      x: -118.4,
-      z: 64,
-      halfWidth: 1.2,
-      halfDepth: 1.2,
-      height: 3.2,
-      kind: 'toy-tower',
+      x: -158,
+      z: 94.3,
+      halfWidth: 1.3,
+      halfDepth: 1.4,
+      height: 3,
+      kind: 'rubber-duck',
+    },
+    {
+      x: -189,
+      z: -4.4,
+      halfWidth: 1.3,
+      halfDepth: 1.3,
+      height: 3,
+      kind: 'toilet-roll',
+    },
+    {
+      x: -135,
+      z: 0.3,
+      halfWidth: 1.3,
+      halfDepth: 1.4,
+      height: 3,
+      kind: 'rubber-duck',
     },
   ],
 };

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { WorldSnapshot } from '../sim/types';
 import { SceneryBatch } from './SceneryBatch';
 
-/** Three in every row: up to five rows on a bare track and one more per mod. */
+/** Three in every row: up to six rows on a bare track and one more per mod. */
 const MAX_BOXES = 48;
 const MAX_PARTS = 24;
 const MAX_MARBLES = 24;

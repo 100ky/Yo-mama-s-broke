@@ -5,10 +5,13 @@ import type { CarSnapshot } from '../../sim/types';
 import type { Lookout } from '../children/Children';
 import { SceneryBatch } from '../SceneryBatch';
 import {
+  createBathFloorTexture,
+  createBathTilesTexture,
   createBlackboardTexture,
   createNurseryWallpaperTexture,
   createParquetTexture,
   createRagRugTexture,
+  createSteamTexture,
 } from '../textures';
 import { ball } from '../toys/shapes';
 import {
@@ -17,11 +20,21 @@ import {
   addAquariumFrame,
   TANK,
 } from './Aquarium';
+import { BATHTUB, BathFoam } from './Bathtub';
+import {
+  addBathroomScenery,
+  addBathroomWalls,
+  BATH_EAST,
+  BATH_NORTH,
+  BATH_SOUTH,
+  BATH_WEST,
+  BATH_WINDOW,
+  getSteam,
+} from './bathroom';
 import {
   addBooks,
   createCabinets,
   createChair,
-  createDoor,
   createRadiator,
   createWindow,
   createWindowView,
@@ -41,16 +54,31 @@ import {
   addFloor,
   addWall,
   FLOOR_Y,
+  type Range,
   Room,
   type RoomLighting,
   WHITE,
 } from './Room';
+import type { Partition } from './RoomCuller';
 import { addSupports, type Surface } from './supports';
 
 const WEST = -142;
 const EAST = 84;
 const NORTH = -84;
 const SOUTH = 118;
+/** Behind them is the bathroom; the track leaves by one and returns by the other. */
+const DOORWAYS: readonly Range[] = [
+  [-13, 9],
+  [81, 103],
+];
+const DOOR_TOP = 64;
+/** Middle of the wall to the bathroom. */
+const BATH_WALL = (WEST + BATH_EAST) / 2;
+/** From this far there is nothing but steam in the doorways [m]. */
+const STEAM_REACH = 96;
+const PARTITIONS: readonly Partition[] = [
+  { x: BATH_WALL, doorways: DOORWAYS, reach: STEAM_REACH },
+];
 
 /** Low bookcase and a toy chest, both with the track across their tops. */
 const BOOKCASE: Surface = { x: [2, 33], z: [-55, -37], y: 13 };
@@ -72,6 +100,8 @@ const RED = color(0xb9412f);
 const PILLOW = color(0xf2ebda);
 const BLACK = color(0x2a2726);
 const GLASS = color(0x9fb8a8);
+const STEAM = color(0xd8e2dc);
+const STEAMY_LIGHT = color(0xf3fbff);
 const CURTAIN = color(0x5e8a94);
 const UNDERWATER = color(0x2f8a90);
 
@@ -84,7 +114,7 @@ const LOOKOUTS: readonly Lookout[] = [
     posture: 'sitting',
     hands: 'glass',
     edge: [13, 8],
-    from: 480,
+    from: 738,
     to: 74,
   },
   // Next to the landing
@@ -105,8 +135,8 @@ const LOOKOUTS: readonly Lookout[] = [
     faces: [-77, 0],
     posture: 'lying',
     hands: 'chin',
-    from: 410,
-    to: 510,
+    from: 640,
+    to: 818,
   },
   // On the floor behind the way out of the tunnel
   {
@@ -115,22 +145,40 @@ const LOOKOUTS: readonly Lookout[] = [
     faces: [36, 0],
     posture: 'lying',
     hands: 'chin',
-    from: 510,
+    from: 820,
     to: 126,
+  },
+  // At the bathtub, right where the toys fly across it
+  {
+    x: -208.6,
+    z: 44,
+    faces: [-230, 44],
+    posture: 'kneeling',
+    hands: 'edge',
+    edge: [18, 8.6],
+    from: 400,
+    to: 690,
   },
 ];
 
-/** The room with the aquarium, around AQUARIUM_TRACK. */
+/** The room with the aquarium and the bathroom next to it, around AQUARIUM_TRACK. */
 export class ChildrensRoom extends Room {
   readonly lookouts = LOOKOUTS;
+  override readonly partitions = PARTITIONS;
   private readonly prng = createPrng(27);
   private readonly aquarium = new Aquarium();
+  private readonly bathFoam = new BathFoam();
+  private readonly doorSteam = new THREE.MeshBasicMaterial({
+    map: this.own(createSteamTexture()),
+    transparent: true,
+    depthWrite: false,
+  });
 
   constructor(track: Track) {
     super();
     this.addFloors();
     this.addWalls();
-    this.root.add(this.aquarium.root);
+    this.root.add(this.aquarium.root, this.bathFoam.root);
 
     const furniture = new SceneryBatch();
     addAquariumFrame(furniture);
@@ -138,7 +186,7 @@ export class ChildrensRoom extends Room {
     this.addChest(furniture);
     this.addBlanketFort(furniture);
     this.addLooseToys(furniture);
-    addSupports(furniture, track, [BOOKCASE, CHEST, TANK]);
+    addSupports(furniture, track, [BOOKCASE, CHEST, TANK, BATHTUB]);
 
     const background = new SceneryBatch();
     addAquariumBottom(background);
@@ -146,7 +194,9 @@ export class ChildrensRoom extends Room {
     this.addDesk(background);
     this.addSouthSide(background);
     this.addWestSide(background);
+    this.addDoorways(background);
     this.addFurniture(furniture, background);
+    this.addBathroom();
   }
 
   private addFloors(): void {
@@ -168,19 +218,34 @@ export class ChildrensRoom extends Room {
       z / 26,
     ]);
     this.addMesh('room_rug', rug, this.texturedMaterial(createRagRugTexture()));
+
+    const tiles = new SceneryBatch();
+    addFloor(
+      tiles,
+      [BATH_WEST, BATH_WALL],
+      [BATH_NORTH, BATH_SOUTH],
+      FLOOR_Y,
+      (x, z) => [x / 19.2, z / 19.2],
+    );
+    this.addMesh(
+      'room_bath_floor',
+      tiles,
+      this.texturedMaterial(createBathFloorTexture()),
+    );
   }
 
   private addWalls(): void {
     const papered = new SceneryBatch();
-    const corners = [
-      [WEST, SOUTH],
-      [WEST, NORTH],
-      [EAST, NORTH],
-      [EAST, SOUTH],
-    ] as const;
-    corners.forEach((from, i) => {
-      addWall(papered, from, corners[(i + 1) % corners.length], WHITE);
-    });
+    addWall(papered, [WEST, NORTH], [EAST, NORTH], WHITE);
+    addWall(papered, [EAST, NORTH], [EAST, SOUTH], WHITE);
+    addWall(papered, [EAST, SOUTH], [WEST, SOUTH], WHITE);
+    let wallFrom = NORTH;
+    for (const [from, to] of DOORWAYS) {
+      addWall(papered, [WEST, from], [WEST, wallFrom], WHITE);
+      addWall(papered, [WEST, to], [WEST, from], WHITE, DOOR_TOP);
+      wallFrom = to;
+    }
+    addWall(papered, [WEST, SOUTH], [WEST, wallFrom], WHITE);
     this.addMesh(
       'room_wallpaper',
       papered,
@@ -189,6 +254,8 @@ export class ChildrensRoom extends Room {
 
     const view = new SceneryBatch();
     place(view, createWindowView([44, 36]), EAST, 32, 6, -Math.PI / 2);
+    const { x, y, size } = BATH_WINDOW;
+    place(view, createWindowView(size), x, y, BATH_NORTH);
     this.addMesh(
       'room_window_view',
       view,
@@ -394,9 +461,7 @@ export class ChildrensRoom extends Room {
   }
 
   private addWestSide(batch: SceneryBatch): void {
-    place(batch, createDoor(CREAM, GLASS), WEST, FLOOR_Y, -8, Math.PI / 2);
-
-    // Blackboard on an easel west of the extended track
+    // Blackboard on an easel between the two ways to the bathroom
     const [x, z] = [-132, 46];
     for (const side of [-1, 1]) {
       batch.addGeometry(
@@ -436,6 +501,77 @@ export class ChildrensRoom extends Room {
       board,
       this.texturedMaterial(createBlackboardTexture()),
     );
+  }
+
+  /** Ways to the bathroom, from which steam comes out. */
+  private addDoorways(batch: SceneryBatch): void {
+    const frame = [BATH_EAST - 0.8, WEST + 0.8] as const;
+    const steam = new SceneryBatch();
+    for (const [from, to] of DOORWAYS) {
+      const [x, bottom, top] = [BATH_WALL, FLOOR_Y, DOOR_TOP];
+      steam.addQuad(
+        [
+          { x, y: bottom, z: to },
+          { x, y: bottom, z: from },
+          { x, y: top, z: from },
+          { x, y: top, z: to },
+        ],
+        WHITE,
+        [
+          [0, 0],
+          [1, 0],
+          [1, 1],
+          [0, 1],
+        ],
+      );
+      addBoxes(batch, [
+        [frame, [FLOOR_Y, DOOR_TOP], [from - 1.6, from], CREAM],
+        [frame, [FLOOR_Y, DOOR_TOP], [to, to + 1.6], CREAM],
+        [frame, [DOOR_TOP, DOOR_TOP + 2.4], [from - 1.6, to + 1.6], CREAM],
+        // Threshold under the track
+        [frame, [FLOOR_Y, -0.03], [from, to], OAK],
+      ]);
+    }
+    // The door is wide open, with its glass and handle to the room
+    const [hinge] = DOORWAYS[0];
+    const door = [hinge - 24, hinge - 2] as const;
+    addBoxes(batch, [
+      [[WEST, WEST + 1.2], [0.4, DOOR_TOP - 0.6], door, CREAM],
+      [
+        [WEST + 1.2, WEST + 1.5],
+        [31, 58],
+        [door[0] + 3.4, door[1] - 3.4],
+        GLASS,
+      ],
+      [
+        [WEST + 1.2, WEST + 1.5],
+        [4, 26],
+        [door[0] + 3.4, door[1] - 3.4],
+        PARCHMENT,
+      ],
+      [
+        [WEST + 1.2, WEST + 2.6],
+        [28.4, 29.4],
+        [door[0] + 0.8, door[0] + 4.4],
+        BLACK,
+      ],
+    ]);
+
+    this.addMesh('room_door_steam', steam, this.doorSteam);
+  }
+
+  private addBathroom(): void {
+    const near = new SceneryBatch();
+    const alongWalls = new SceneryBatch();
+    const tiles = new SceneryBatch();
+    addBathroomWalls(tiles, alongWalls, DOORWAYS, DOOR_TOP);
+    this.addMesh(
+      'room_bath_tiles',
+      tiles,
+      this.texturedMaterial(createBathTilesTexture()),
+    );
+    addBathroomScenery(near, alongWalls, this.prng);
+    this.addFurniture(near, alongWalls);
   }
 
   private addBookcase(batch: SceneryBatch): void {
@@ -548,7 +684,7 @@ export class ChildrensRoom extends Room {
 
   /** Everything keeps clear of the track and of the children at the start. */
   private addLooseToys(batch: SceneryBatch): void {
-    addTeddy(batch, -128, 10);
+    addTeddy(batch, -132, 18);
     addHummingTop(batch, -36, -30);
     addRubberBall(batch, 32, 26, RED);
     const cube = 2.6;
@@ -587,11 +723,15 @@ export class ChildrensRoom extends Room {
     }
   }
 
-  /** The fish swim; under the water everything is in a blue-green haze. */
   override followCars(cars: readonly CarSnapshot[]): void {
     this.aquarium.followCars(cars);
+    this.bathFoam.followCars(cars);
   }
 
+  /**
+   * The fish swim and the ducks float. Under the water everything is in a blue-green
+   * haze, in the bathroom in steam.
+   */
   override animate(
     dt: number,
     camera: THREE.Vector3,
@@ -600,10 +740,33 @@ export class ChildrensRoom extends Room {
     lighting?: RoomLighting,
   ): void {
     this.aquarium.animate(dt);
+    this.bathFoam.animate(dt, camera);
     const part = THREE.MathUtils.smoothstep(Aquarium.getDepth(camera), -3, 4);
     haze.color.lerpColors(clearHaze.color, UNDERWATER, part);
     haze.near = THREE.MathUtils.lerp(clearHaze.near, 8, part);
     haze.far = THREE.MathUtils.lerp(clearHaze.far, 105, part);
+
+    const cover = THREE.MathUtils.smoothstep(
+      camera.x - BATH_WALL,
+      STEAM_REACH * 0.5,
+      STEAM_REACH,
+    );
+    this.doorSteam.opacity = cover;
+    this.doorSteam.visible = cover > 0;
+    const steam = getSteam(camera);
+    if (steam > 0.001) {
+      haze.color.lerpColors(clearHaze.color, STEAM, steam);
+      haze.near = THREE.MathUtils.lerp(clearHaze.near, 24, steam);
+      haze.far = THREE.MathUtils.lerp(clearHaze.far, 175, steam);
+      if (lighting) {
+        lighting.hemi.color.lerpColors(
+          lighting.baseHemiSky,
+          STEAMY_LIGHT,
+          steam,
+        );
+        lighting.sun.intensity = lighting.baseSunIntensity * (1 - 0.35 * steam);
+      }
+    }
 
     if (lighting) {
       const inFortX =
@@ -631,5 +794,6 @@ export class ChildrensRoom extends Room {
   override dispose(): void {
     super.dispose();
     this.aquarium.dispose();
+    this.bathFoam.dispose();
   }
 }

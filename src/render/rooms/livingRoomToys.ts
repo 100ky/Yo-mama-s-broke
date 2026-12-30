@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createPrng } from '../../sim/prng';
+import { addParts, createSlipper } from '../household';
 import type { SceneryBatch } from '../SceneryBatch';
 import { ball } from '../toys/shapes';
 import {
@@ -18,30 +19,11 @@ const CREAM = color(0xe6d8b2);
 const BLACK = color(0x2a2726);
 const GLASS_TEAL = color(0x2b9a94);
 const GLASS_ORANGE = color(0xe0762a);
-const PLUM = color(0x7d3345);
 const LEAF = color(0x4c7040);
 const LEAF_LIGHT = color(0x92a05a);
 
-/** Felt slippers left where somebody big has stepped out of them. */
-function addSlipper(
-  batch: SceneryBatch,
-  x: number,
-  z: number,
-  yaw: number,
-): void {
-  const add = (part: THREE.BufferGeometry, felt: THREE.Color) =>
-    batch.addGeometry(part.rotateY(yaw).translate(x, 0, z), felt);
-  add(ball(1.75, 0.5, 4.4, 14).translate(0, 0.35, 0), BLACK);
-  add(ball(1.5, 0.35, 3.9, 14).translate(0, 0.7, 0.2), CREAM);
-  add(
-    new THREE.SphereGeometry(1, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2)
-      .scale(1.8, 2.1, 2.7)
-      .translate(0, 0.4, -1.7),
-    PLUM,
-  );
-  add(ball(1.2, 1, 0.5, 14).translate(0, 1, 0.65), CREAM);
-  add(ball(0.7, 0.7, 0.7, 14).translate(0, 2.5, -2.4), CREAM);
-}
+/** Length of the slippers that somebody big has stepped out of [m]. */
+const SLIPPER = 8.8;
 
 /** Blown glass fish, the pride of every television of its time. */
 function addGlassFish(batch: SceneryBatch, [x, y, z]: Triple): void {
@@ -125,8 +107,8 @@ export function addToys(batch: SceneryBatch): void {
 
   addTeddy(batch, -24, 24);
   addHummingTop(batch, -31, -2);
-  addSlipper(batch, -88, -14, 0.5);
-  addSlipper(batch, -83, -18, 0.15);
+  addParts(batch, createSlipper(SLIPPER), { x: -88, y: 0, z: -14 }, 0.5);
+  addParts(batch, createSlipper(SLIPPER), { x: -83, y: 0, z: -18 }, 0.15);
   addSnakePlant(batch, -92, -64);
   addGlassFish(batch, [-101, 24, 50]);
 

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildRoadMesh,
   buildWallMeshes,
+  computeModZones,
   createTrack,
   locateOnTrack,
   offsetFromCentre,
@@ -75,6 +76,29 @@ describe.each(TRACKS)('$name', (definition) => {
     expect(edges).toHaveLength(jumps.length);
     const gaps = samples.filter(({ hasRoad }) => !hasRoad);
     expect(gaps.length * spacing).toBeLessThanOrEqual(jumps.length * 20);
+  });
+
+  it('is modified in eight places where nobody lands after a jump', () => {
+    const zones = computeModZones(samples, spacing, track.length);
+    expect(zones).toHaveLength(8);
+    for (const [i, zone] of zones.entries()) {
+      const following = zones[(i + 1) % zones.length];
+      const apart = (following - zone + track.length) % track.length;
+      expect(apart).toBeGreaterThan(24);
+      for (let ahead = -45; ahead <= 16; ahead += spacing) {
+        const sample = Math.floor((zone + ahead) / spacing);
+        expect(samples.at(sample % samples.length)?.hasRoad).toBe(true);
+      }
+    }
+  });
+
+  it('leaves room for a car beside every obstacle', () => {
+    for (const { lateral, halfWidth } of track.obstacles) {
+      const edge = Math.abs(lateral) + halfWidth;
+      expect(edge).toBeLessThanOrEqual(roadHalfWidth);
+      const room = roadHalfWidth + Math.abs(lateral) - halfWidth;
+      expect(room).toBeGreaterThan(5);
+    }
   });
 });
 
@@ -197,23 +221,31 @@ describe('locateOnTrack', () => {
   });
 });
 
-describe('extended tracks and pantry obstacles', () => {
+describe('extended tracks and their obstacles', () => {
   it('extends all three classic tracks', () => {
     expect(createTrack(SNACK_TRACK).length).toBeGreaterThan(500);
-    expect(createTrack(AQUARIUM_TRACK).length).toBeGreaterThan(500);
-    expect(createTrack(LIVING_ROOM_TRACK).length).toBeGreaterThan(650);
+    expect(createTrack(AQUARIUM_TRACK).length).toBeGreaterThan(800);
+    expect(createTrack(LIVING_ROOM_TRACK).length).toBeGreaterThan(850);
   });
 
-  it('places pickle jars and pantry obstacles cleanly within SNACK_TRACK road width', () => {
-    const snack = createTrack(SNACK_TRACK);
-    const kinds = new Set(snack.obstacles.map((obs) => obs.kind));
-    expect(kinds.has('pickle-jar')).toBe(true);
-    expect(kinds.has('jam-jar')).toBe(true);
-    expect(kinds.has('flour-sack')).toBe(true);
-    for (const obs of snack.obstacles) {
-      expect(Math.abs(obs.lateral) + obs.halfWidth).toBeLessThanOrEqual(
-        snack.roadHalfWidth,
-      );
-    }
+  it.each([
+    {
+      place: 'the pantry',
+      definition: SNACK_TRACK,
+      expected: ['pickle-jar', 'jam-jar', 'flour-sack'],
+    },
+    {
+      place: 'the bathroom',
+      definition: AQUARIUM_TRACK,
+      expected: ['rubber-duck', 'toilet-roll'],
+    },
+    {
+      place: 'the bedroom',
+      definition: LIVING_ROOM_TRACK,
+      expected: ['slipper', 'alarm-clock'],
+    },
+  ])('leaves things from $place on the road', ({ definition, expected }) => {
+    const kinds = createTrack(definition).obstacles.map(({ kind }) => kind);
+    expect(kinds).toEqual(expect.arrayContaining(expected));
   });
 });

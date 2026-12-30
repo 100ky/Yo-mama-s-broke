@@ -6,6 +6,8 @@ type Uv = readonly [u: number, v: number];
 
 /** Size of the tiles into which big scenery is split [m]. */
 export const SCENERY_TILE = 56;
+/** Fewer triangles are not worth a draw call of their own. */
+const MIN_TILE_TRIANGLES = 300;
 
 const NO_UVS: readonly Uv[] = [
   [0, 0],
@@ -176,10 +178,14 @@ export class SceneryBatch {
   /**
    * Splits the shapes by their place on the plan into geometries that share the
    * vertices. Those out of sight are then skipped, unlike parts of a single one.
+   * Tiles with next to nothing in them join a neighbour.
    */
   buildTiles(size: number): THREE.BufferGeometry[] {
     const { positions, indices } = this;
-    const tiles = new Map<string, number[]>();
+    const tiles = new Map<
+      string,
+      { column: number; row: number; corners: number[] }
+    >();
     for (let i = 0; i < indices.length; i += 3) {
       const corners = indices.slice(i, i + 3);
       const [column, row] = [0, 2].map((axis) =>
@@ -193,22 +199,37 @@ export class SceneryBatch {
       );
       const key = `${column} ${row}`;
       const tile = tiles.get(key);
-      if (tile) tile.push(...corners);
-      else tiles.set(key, corners);
+      if (tile) tile.corners.push(...corners);
+      else tiles.set(key, { column, row, corners });
+    }
+
+    const bySize = [...tiles].sort(
+      ([, a], [, b]) => a.corners.length - b.corners.length,
+    );
+    for (const [key, { column, row, corners }] of bySize) {
+      if (corners.length >= MIN_TILE_TRIANGLES * 3) continue;
+      tiles.delete(key);
+      const neighbour = [...tiles.values()].find(
+        (tile) =>
+          Math.abs(tile.column - column) <= 1 && Math.abs(tile.row - row) <= 1,
+      );
+      if (neighbour) neighbour.corners.push(...corners);
+      else tiles.set(key, { column, row, corners });
     }
 
     const whole = this.build();
-    return [...tiles.values()].map((tile) => {
+    return [...tiles.values()].map(({ corners: tile }) => {
       const geometry = new THREE.BufferGeometry();
       for (const [name, attribute] of Object.entries(whole.attributes)) {
         geometry.setAttribute(name, attribute);
       }
       geometry.setIndex(tile);
-      geometry.boundingSphere = new THREE.Sphere().setFromPoints(
-        tile.map((corner) =>
-          new THREE.Vector3().fromArray(positions, corner * 3),
-        ),
+      // Three.js would measure all the shared vertices
+      const corners = tile.map((corner) =>
+        new THREE.Vector3().fromArray(positions, corner * 3),
       );
+      geometry.boundingSphere = new THREE.Sphere().setFromPoints(corners);
+      geometry.boundingBox = new THREE.Box3().setFromPoints(corners);
       return geometry;
     });
   }

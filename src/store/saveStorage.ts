@@ -14,7 +14,7 @@ const SAVE_KEY = 'yo-mamas-broke-save-v1';
 
 export interface SaveData {
   version: 2;
-  /** Best laps by the id of the track [ms]. */
+  /** Best laps by the id of the track, followed by its layout if it has one [ms]. */
   bestLapsMs: Readonly<Record<string, number>>;
   muted: boolean;
   /** The last pick in the menu, missing until there is one. */

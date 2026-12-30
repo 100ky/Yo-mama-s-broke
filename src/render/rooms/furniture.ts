@@ -234,3 +234,45 @@ export function createWindowView([width, height]: readonly [
   addPane(height * 0.3, height, color(0xd6ecf5));
   return batch;
 }
+
+/** Outline of a rounded shell at one height. */
+type Outline = readonly [y: number, halfX: number, halfZ: number];
+
+/**
+ * Rounded shell that goes through its outlines one after another: from the foot of
+ * the outer side up, over the rim and down inside. The higher `squareness`, the
+ * less it looks like an ellipse from above.
+ */
+export function createBasin(
+  outlines: readonly Outline[],
+  squareness = 4,
+  points = 28,
+): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const indices: number[] = [];
+  const round = (value: number) =>
+    Math.sign(value) * Math.abs(value) ** (2 / squareness);
+  outlines.forEach(([y, halfX, halfZ], ring) => {
+    for (let i = 0; i < points; i += 1) {
+      const angle = (i * 2 * Math.PI) / points;
+      positions.push(
+        round(Math.cos(angle)) * halfX,
+        y,
+        round(Math.sin(angle)) * halfZ,
+      );
+      if (ring === 0) continue;
+      const next = (i + 1) % points;
+      const [before, here] = [(ring - 1) * points, ring * points];
+      indices.push(before + i, here + i, here + next);
+      indices.push(before + i, here + next, before + next);
+    }
+  });
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute(
+    'position',
+    new THREE.Float32BufferAttribute(positions, 3),
+  );
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  return geometry;
+}

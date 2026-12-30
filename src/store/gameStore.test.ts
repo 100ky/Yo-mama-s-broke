@@ -43,10 +43,26 @@ describe('lap records', () => {
     expect(getBestLapMs(store())).toBeNull();
 
     store().completeLap(17_000);
-    expect(store()).toMatchObject({
+    expect(store()).toMatchObject({ lastLapDeltaMs: null, isNewRecord: true });
+    expect(getBestLapMs(store())).toBe(17_000);
+    store().pickTrack(SNACK_TRACK);
+    expect(getBestLapMs(store())).toBe(15_000);
+  });
+
+  it('starts anew on a track that has been made longer', () => {
+    useGameStore.setState({
+      track: AQUARIUM_TRACK,
       bestLapsMs: { snack: 15_000, aquarium: 17_000 },
-      lastLapDeltaMs: null,
-      isNewRecord: true,
+    });
+    expect(getBestLapMs(store())).toBeNull();
+
+    store().completeLap(36_000);
+    expect(store()).toMatchObject({ lastLapDeltaMs: null, isNewRecord: true });
+    expect(getBestLapMs(store())).toBe(36_000);
+    // Nothing that has been saved is lost
+    expect(store().bestLapsMs).toMatchObject({
+      snack: 15_000,
+      aquarium: 17_000,
     });
   });
 

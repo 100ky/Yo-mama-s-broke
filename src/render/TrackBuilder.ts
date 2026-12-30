@@ -2,6 +2,13 @@ import * as THREE from 'three';
 import { createPrng } from '../sim/prng';
 import { offsetFromCentre, type Track, type TrackSample } from '../sim/track';
 import type { Vec3 } from '../sim/types';
+import {
+  addParts,
+  createAlarmClock,
+  createRubberDuck,
+  createSlipper,
+  createToiletRoll,
+} from './household';
 import { SCENERY_TILE, SceneryBatch } from './SceneryBatch';
 import { createSlotTrackTexture } from './textures';
 
@@ -925,6 +932,20 @@ export class TrackBuilder {
             t % 2 === 0 ? PAINTED_WOOD[t % PAINTED_WOOD.length] : CREAM,
           );
         }
+      } else if (kind === 'rubber-duck') {
+        // It looks back at those who are coming
+        addParts(
+          batch,
+          createRubberDuck(obs.height),
+          base,
+          yaw + Math.PI - 0.6,
+        );
+      } else if (kind === 'toilet-roll') {
+        addParts(batch, createToiletRoll(obs.halfWidth, obs.height), base, yaw);
+      } else if (kind === 'slipper') {
+        addParts(batch, createSlipper(obs.halfDepth * 2, 10), base, yaw + 0.2);
+      } else if (kind === 'alarm-clock') {
+        addParts(batch, createAlarmClock(obs.height), base, yaw + Math.PI);
       } else {
         const lower = obs.height * 0.55;
         batch.addTurnedBox(

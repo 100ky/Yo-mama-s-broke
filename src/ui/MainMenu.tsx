@@ -12,6 +12,7 @@ import { TOYS, type ToyKind } from '../sim/racers';
 import { TRACKS } from '../sim/tracks';
 import { getWealthStatus } from '../sim/upgrades';
 import {
+  getBestLapMs,
   getPlayerToy,
   getSecondPlayerToy,
   useGameStore,
@@ -301,7 +302,7 @@ export function MainMenu({ onStart }: MainMenuProps) {
                   ? 'Vyber a každé kolo ji upravuj!'
                   : track.note
               }
-              recordMs={bestLapsMs[track.id]}
+              recordMs={getBestLapMs({ track, bestLapsMs }) ?? undefined}
               isPicked={track === classicTrack}
               onPick={() => pickTrack(track)}
             >

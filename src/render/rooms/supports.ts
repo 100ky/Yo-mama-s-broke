@@ -10,6 +10,8 @@ export interface Surface {
   x: Range;
   z: Range;
   y: number;
+  /** Nothing but an edge around a hole: boards have to be laid across it along X. */
+  isOpen?: boolean;
 }
 
 /** Distance between two supports along the track [m]. */
@@ -21,6 +23,8 @@ const BLOCK = 3;
 const SUPPORT_DEPTH = 5.4;
 /** Towers stand this far from the centreline. */
 const TOWER_LATERAL = 3.6;
+const BOARD_THICKNESS = 0.9;
+const BOARD_WIDTH = 6.4;
 
 const PLANK = new THREE.Color(0xcfa56d);
 const BLOCKS = [
@@ -48,13 +52,23 @@ export function addSupports(
   track.samples.forEach((sample, i) => {
     if (i % step !== 0 || !sample.hasRoad) return;
     let ground = FLOOR_Y;
-    for (const { x, y, z } of surfaces) {
+    for (const { x, y, z, isOpen } of surfaces) {
       const isOver =
         sample.x > x[0] &&
         sample.x < x[1] &&
         sample.z > z[0] &&
         sample.z < z[1];
-      if (isOver) ground = Math.max(ground, y);
+      if (!isOver) continue;
+      ground = Math.max(ground, y);
+      if (isOpen) {
+        ground += BOARD_THICKNESS;
+        batch.addBox(
+          [x[0] - 1.2, x[1] + 1.2],
+          [y, ground],
+          [sample.z - BOARD_WIDTH / 2, sample.z + BOARD_WIDTH / 2],
+          PLANK,
+        );
+      }
     }
     const yaw = Math.atan2(-sample.dirX, -sample.dirZ);
     // The road goes up and down above the flat top of the support

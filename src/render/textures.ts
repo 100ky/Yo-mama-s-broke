@@ -167,6 +167,295 @@ export function createPantryFloorTexture(): THREE.CanvasTexture {
   });
 }
 
+/** Glazed tiles on the wall of a bathroom, 4 x 4 of them; one has a flower. */
+export function createBathTilesTexture(): THREE.CanvasTexture {
+  const size = 256;
+  const tile = size / 4;
+  const prng = createPrng(29);
+  return createTexture(size, size, (ctx) => {
+    ctx.fillStyle = '#8fb3ad';
+    ctx.fillRect(0, 0, size, size);
+    for (let row = 0; row < 4; row += 1) {
+      for (let column = 0; column < 4; column += 1) {
+        const [x, y] = [column * tile, row * tile];
+        ctx.fillStyle = `hsl(165 24% ${prng.range(76, 83)}%)`;
+        ctx.fillRect(x + 1.5, y + 1.5, tile - 3, tile - 3);
+        // Gloss
+        ctx.fillStyle = 'rgb(255 255 255 / 0.28)';
+        ctx.fillRect(x + 6, y + 6, tile - 22, 5);
+      }
+    }
+    const [middleX, middleY] = [tile * 1.5, tile * 2.5];
+    for (const [petals, radius, reach, color] of [
+      [6, 9, 13, '#d9763a'],
+      [1, 7, 0, '#e8c65a'],
+    ] as const) {
+      ctx.fillStyle = color;
+      for (let i = 0; i < petals; i += 1) {
+        const angle = (i * Math.PI * 2) / petals;
+        ctx.beginPath();
+        ctx.arc(
+          middleX + Math.cos(angle) * reach,
+          middleY + Math.sin(angle) * reach,
+          radius,
+          0,
+          Math.PI * 2,
+        );
+        ctx.fill();
+      }
+    }
+  });
+}
+
+/** Small floor tiles of a bathroom: a white and a blue one by turns, 4 x 4. */
+export function createBathFloorTexture(): THREE.CanvasTexture {
+  const size = 256;
+  const tile = size / 4;
+  const prng = createPrng(37);
+  return createTexture(size, size, (ctx) => {
+    ctx.fillStyle = '#a9b0a8';
+    ctx.fillRect(0, 0, size, size);
+    for (let row = 0; row < 4; row += 1) {
+      for (let column = 0; column < 4; column += 1) {
+        const isBlue = (row + column) % 2 === 0;
+        const light = prng.range(-3, 3);
+        ctx.fillStyle = isBlue
+          ? `hsl(192 30% ${45 + light}%)`
+          : `hsl(48 25% ${86 + light}%)`;
+        ctx.fillRect(column * tile + 1.5, row * tile + 1.5, tile - 3, tile - 3);
+      }
+    }
+  });
+}
+
+/** Steam in a doorway, thicker and darker by the floor. */
+export function createSteamTexture(): THREE.CanvasTexture {
+  const width = 64;
+  const height = 128;
+  const prng = createPrng(17);
+  return createTexture(width, height, (ctx) => {
+    const depth = ctx.createLinearGradient(0, height, 0, 0);
+    depth.addColorStop(0, '#b9c9c2');
+    depth.addColorStop(0.4, '#d3dfd8');
+    depth.addColorStop(1, '#ecf3ee');
+    ctx.fillStyle = depth;
+    ctx.fillRect(0, 0, width, height);
+    for (let i = 0; i < 16; i += 1) {
+      const [x, y] = [prng.range(0, width), prng.range(20, height)];
+      const radius = prng.range(10, 24);
+      const puff = ctx.createRadialGradient(x, y, 0, x, y, radius);
+      puff.addColorStop(0, 'rgb(250 253 250 / 0.4)');
+      puff.addColorStop(1, 'rgb(250 253 250 / 0)');
+      ctx.fillStyle = puff;
+      ctx.fillRect(0, 0, width, height);
+    }
+  });
+}
+
+/** Soap bubble: clear in the middle, with a rim in colours and two lights on it. */
+export function createSoapBubbleTexture(): THREE.CanvasTexture {
+  const size = 64;
+  const half = size / 2;
+  return createTexture(size, size, (ctx) => {
+    const film = ctx.createRadialGradient(half, half, 0, half, half, half - 1);
+    film.addColorStop(0, 'rgb(255 255 255 / 0.1)');
+    film.addColorStop(0.68, 'rgb(236 250 255 / 0.2)');
+    film.addColorStop(0.84, 'rgb(190 236 255 / 0.55)');
+    film.addColorStop(0.92, 'rgb(255 214 244 / 0.8)');
+    film.addColorStop(0.97, 'rgb(255 255 255 / 0.9)');
+    film.addColorStop(1, 'rgb(255 255 255 / 0)');
+    ctx.fillStyle = film;
+    ctx.fillRect(0, 0, size, size);
+    ctx.fillStyle = 'rgb(255 255 255 / 0.95)';
+    ctx.beginPath();
+    ctx.ellipse(22, 19, 7, 4, -0.7, 0, Math.PI * 2);
+    ctx.ellipse(44, 46, 3.4, 2, -0.7, 0, Math.PI * 2);
+    ctx.fill();
+  });
+}
+
+/** Roaring stag in the mist. No bedroom of its time could do without him. */
+export function createStagPaintingTexture(): THREE.CanvasTexture {
+  const width = 256;
+  const height = 160;
+  const texture = createTexture(width, height, (ctx) => {
+    const fill = (color: string, points: readonly (readonly number[])[]) => {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      for (const [x, y] of points) ctx.lineTo(x, y);
+      ctx.fill();
+    };
+    const sky = ctx.createLinearGradient(0, 0, 0, 100);
+    sky.addColorStop(0, '#7f9797');
+    sky.addColorStop(0.6, '#d8c594');
+    sky.addColorStop(1, '#ecd9a8');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, width, height);
+    fill('#93a5a0', [
+      [0, 74],
+      [48, 38],
+      [92, 70],
+      [140, 30],
+      [196, 72],
+      [256, 48],
+      [256, 110],
+      [0, 110],
+    ]);
+    fill('#6f8478', [
+      [0, 92],
+      [60, 70],
+      [130, 90],
+      [200, 68],
+      [256, 86],
+      [256, 120],
+      [0, 120],
+    ]);
+    const meadow = ctx.createLinearGradient(0, 96, 0, height);
+    meadow.addColorStop(0, '#8c8f4f');
+    meadow.addColorStop(1, '#4b5529');
+    ctx.fillStyle = meadow;
+    ctx.fillRect(0, 100, width, 60);
+    for (const [x, foot, size] of [
+      [18, 128, 74],
+      [48, 114, 50],
+      [236, 132, 86],
+      [206, 116, 54],
+    ]) {
+      ctx.fillStyle = '#3b2c1c';
+      ctx.fillRect(x - 2, foot - 8, 4, 10);
+      for (let level = 0; level < 4; level += 1) {
+        const bottom = foot - 6 - level * size * 0.2;
+        const half = size * (0.3 - level * 0.055);
+        fill(level % 2 === 0 ? '#25382b' : '#2e4634', [
+          [x - half, bottom],
+          [x, bottom - size * 0.42],
+          [x + half, bottom],
+        ]);
+      }
+    }
+
+    // He looks to the left and roars
+    const coat = '#6a3f22';
+    ctx.strokeStyle = '#4d2d19';
+    ctx.lineCap = 'round';
+    ctx.lineWidth = 5;
+    for (const [hipX, footX] of [
+      [116, 113],
+      [124, 126],
+      [154, 150],
+      [161, 165],
+    ]) {
+      ctx.beginPath();
+      ctx.moveTo(hipX, 112);
+      ctx.lineTo((hipX + footX) / 2 + 2, 126);
+      ctx.lineTo(footX, 142);
+      ctx.stroke();
+    }
+    ctx.fillStyle = coat;
+    ctx.beginPath();
+    ctx.ellipse(138, 104, 30, 14, -0.05, 0, Math.PI * 2);
+    ctx.fill();
+    fill(coat, [
+      [110, 112],
+      [98, 78],
+      [106, 68],
+      [120, 74],
+      [134, 96],
+    ]);
+    fill('#4d2d19', [
+      [110, 114],
+      [99, 84],
+      [104, 82],
+      [122, 104],
+    ]);
+    // Head up, mouth open
+    fill(coat, [
+      [116, 74],
+      [106, 64],
+      [84, 58],
+      [82, 63],
+      [97, 71],
+      [86, 72],
+      [88, 76],
+      [104, 80],
+    ]);
+    fill(coat, [
+      [112, 66],
+      [122, 58],
+      [116, 70],
+    ]);
+    ctx.fillStyle = 'rgb(255 255 250 / 0.5)';
+    for (const [x, y, radius] of [
+      [74, 64, 5],
+      [64, 60, 7],
+      [51, 57, 9],
+    ]) {
+      ctx.beginPath();
+      ctx.arc(x, y, radius, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.strokeStyle = '#d9c199';
+    ctx.lineWidth = 2.6;
+    for (const side of [0, 1]) {
+      const x = 109 + side * 5;
+      ctx.beginPath();
+      ctx.moveTo(x, 66);
+      ctx.quadraticCurveTo(x + 20, 52, x + 8 + side * 8, 24);
+      for (const [atX, atY, tipX, tipY] of [
+        [x + 9, 58, x - 3, 48],
+        [x + 13, 46, x + 1, 36],
+        [x + 13, 38, x + 24, 28],
+      ]) {
+        ctx.moveTo(atX, atY);
+        ctx.lineTo(tipX, tipY);
+      }
+      ctx.stroke();
+    }
+    // Nobody has ever been able to read who painted him
+    ctx.strokeStyle = '#2b241d';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(216, 150);
+    for (let i = 1; i < 9; i += 1) {
+      ctx.lineTo(216 + i * 4, 150 + (i % 2 === 0 ? 2 : -4));
+    }
+    ctx.stroke();
+  });
+  texture.wrapS = THREE.ClampToEdgeWrapping;
+  texture.wrapT = THREE.ClampToEdgeWrapping;
+  return texture;
+}
+
+/** Wallpaper of the parents: small bunches of flowers in rows. */
+export function createBedroomWallpaperTexture(): THREE.CanvasTexture {
+  const size = 256;
+  return createTexture(size, size, (ctx) => {
+    ctx.fillStyle = '#a9b59a';
+    ctx.fillRect(0, 0, size, size);
+    ctx.fillStyle = '#9dab8f';
+    for (let x = 0; x < size; x += 32) ctx.fillRect(x, 0, 14, size);
+    const drawDot = (x: number, y: number, radius: number, color: string) => {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc(x, y, radius, 0, Math.PI * 2);
+      ctx.fill();
+    };
+    for (const [x, y] of [
+      [64, 64],
+      [192, 192],
+    ]) {
+      for (const side of [-1, 1]) {
+        drawDot(x + side * 20, y + 14, 9, '#6f8a5e');
+        drawDot(x + side * 14, y + 24, 7, '#6f8a5e');
+        drawDot(x + side * 11, y - 2, 11, '#c9736a');
+        drawDot(x + side * 11, y - 2, 5, '#e6b7a2');
+      }
+      drawDot(x, y - 16, 12, '#efe3c6');
+      drawDot(x, y - 16, 5, '#d9a441');
+    }
+  });
+}
+
 /** Checked cloth, one tile is a white and a coloured stripe in both directions. */
 export function createGinghamTexture(color: string): THREE.CanvasTexture {
   const size = 64;

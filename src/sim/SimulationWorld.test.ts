@@ -31,7 +31,8 @@ import {
 } from './upgrades';
 
 const track = createTrack(LIVING_ROOM_TRACK);
-const sprint = createTrack({ ...LIVING_ROOM_TRACK, laps: 1 });
+/** One lap for the autopilot, which does not look out for obstacles. */
+const sprint = createTrack({ ...LIVING_ROOM_TRACK, laps: 1, obstacles: [] });
 const FULL_THROTTLE = { throttle: 1, steer: 0, drift: false };
 const IDLE = { throttle: 0, steer: 0, drift: false };
 
@@ -39,8 +40,9 @@ async function withWorld(
   run: (world: SimulationWorld) => void,
   carIds = ['solo'],
   onTrack = track,
+  seed?: number,
 ): Promise<void> {
-  const world = await SimulationWorld.create(onTrack, carIds);
+  const world = await SimulationWorld.create(onTrack, carIds, seed);
   try {
     run(world);
   } finally {
@@ -426,8 +428,12 @@ describe.each([SNACK_TRACK, AQUARIUM_TRACK])(
   (definition) => {
     const raised = createTrack(definition);
     const { samples, spacing } = raised;
-    const edge = samples.findIndex(({ hasRoad }) => !hasRoad);
-    const landing = edge + samples.filter(({ hasRoad }) => !hasRoad).length;
+    /** Samples where the road breaks off and goes on again, jump by jump. */
+    const gaps = samples.flatMap(({ hasRoad }, edge) => {
+      if (hasRoad || !samples[edge - 1].hasRoad) return [];
+      const length = samples.slice(edge).findIndex((next) => next.hasRoad);
+      return [{ edge, landing: edge + length }];
+    });
 
     /** Drives one lap, never faster than the given speed. */
     const drive = (
@@ -437,7 +443,11 @@ describe.each([SNACK_TRACK, AQUARIUM_TRACK])(
       withWorld(
         (world) => {
           let [car] = skipCountdown(world).cars;
-          for (let i = 0; i < 60 * 95 && car.progress < raised.length; i += 1) {
+          for (
+            let i = 0;
+            i < 60 * 120 && car.progress < raised.length;
+            i += 1
+          ) {
             const before = car;
             const throttle = car.speed < topSpeed ? 1 : 0;
             const input = { ...autopilot(car, 0, raised), throttle };
@@ -448,42 +458,56 @@ describe.each([SNACK_TRACK, AQUARIUM_TRACK])(
         },
         ['solo'],
         raised,
+        // A spare part right before a jump, as with 1, would boost a slow car over it
+        2,
       );
 
-    it('stays on the road up and down the slopes and flies over the gap', async () => {
-      let isOverGap = false;
+    it('stays on the road up and down the slopes and flies over every gap', async () => {
+      const flownOver = new Set<number>();
       await drive(26, (car) => {
         expect(car.isHeld).toBe(false);
         if (car.isGrounded) return;
+        const jump = gaps.findIndex(
+          ({ landing }) => car.progress < landing * spacing + 35,
+        );
+        expect(jump).toBeGreaterThanOrEqual(0);
+        const { edge, landing } = gaps[jump];
         expect(car.progress).toBeGreaterThan(edge * spacing - 4);
-        expect(car.progress).toBeLessThan(landing * spacing + 35);
-        isOverGap ||= car.progress > landing * spacing;
+        if (car.progress > landing * spacing) flownOver.add(jump);
       });
-      expect(isOverGap).toBe(true);
+      expect(flownOver.size).toBe(gaps.length);
     });
 
-    it('puts a car that was too slow back on the road behind the gap', async () => {
+    it('puts a car that was too slow back on the road behind each gap', async () => {
+      const falls: { lowest: number; rescued: CarSnapshot }[] = [];
       let lowest = Number.POSITIVE_INFINITY;
-      const rescues: CarSnapshot[] = [];
       await drive(9, (car, before) => {
         if (car.isHeld || before.isHeld) {
           lowest = Math.min(lowest, before.position.y);
         }
-        if (before.isHeld && !car.isHeld) rescues.push(car);
+        if (before.isHeld && !car.isHeld) {
+          falls.push({ lowest, rescued: car });
+          lowest = Number.POSITIVE_INFINITY;
+        }
       });
 
-      expect(rescues).toHaveLength(1);
-      const [{ progress, position, speed, up }] = rescues;
-      expect(progress).toBeGreaterThan(landing * spacing);
-      const { y } = samples[Math.round(progress / spacing)];
-      expect(position.y).toBeCloseTo(y, 0);
-      expect(speed).toBe(0);
-      expect(up.y).toBeGreaterThan(0.9);
-      // It has fallen well under the road first, or into the water
-      expect(lowest).toBeLessThan(raised.waterY ?? samples[edge].y - 6);
+      expect(falls).toHaveLength(gaps.length);
+      for (const [i, { edge, landing }] of gaps.entries()) {
+        const { progress, position, speed, up } = falls[i].rescued;
+        expect(progress).toBeGreaterThan(landing * spacing);
+        const { y } = samples[Math.round(progress / spacing)];
+        expect(position.y).toBeCloseTo(y, 0);
+        expect(speed).toBe(0);
+        expect(up.y).toBeGreaterThan(0.9);
+        // It has fallen well under the road first, and into the water if it is there
+        const { waterY = Number.POSITIVE_INFINITY } = raised;
+        const depth = Math.min(samples[edge].y - 6, waterY);
+        expect(falls[i].lowest).toBeLessThan(depth);
+      }
     });
 
     it('lets a car jump over the barrier and fall off the track before rescuing it', async () => {
+      const [{ edge }] = gaps;
       let flewOutside = false;
       let lowest = Number.POSITIVE_INFINITY;
       const rescues: CarSnapshot[] = [];
@@ -740,7 +764,7 @@ describe('SimulationWorld with more cars', () => {
     await withWorld(
       (world) => {
         let latest = skipCountdown(world);
-        while (latest.race.timeMs < 60_000) {
+        while (latest.race.timeMs < 90_000) {
           const [quick, slow] = latest.cars;
           if (hasFinished(slow) && slow.progress > quick.progress + 5) break;
           latest = world.step([
