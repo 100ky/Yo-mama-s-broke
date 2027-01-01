@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react';
-import { formatBindingsHint, formatKeyCode } from '../input/keyBindings';
+import { formatBindingsHint } from '../input/keyBindings';
 import { requestTiltPermission } from '../input/tiltSteering';
 import { onlineController } from '../net/OnlineController';
-import { countBrokenParts, type ItemKind } from '../sim/types';
 import { useGameStore } from '../store/gameStore';
 import { KeySettingsModal } from './KeySettingsModal';
 import { LapPanel } from './LapPanel';
@@ -16,127 +15,6 @@ import {
 } from './mobileFullscreen';
 import { RaceMessage } from './RaceMessage';
 import { MusicButton, MuteButton } from './SoundButtons';
-
-const ITEM_META: Readonly<Record<ItemKind, { name: string; icon: string }>> = {
-  bomb: { name: 'Bomba', icon: '💣' },
-  'homing-marble': { name: 'Magnetka', icon: '🔴' },
-  lego: { name: 'Kostka', icon: '🧱' },
-  'spring-boost': { name: 'Turbo', icon: '⚡' },
-  'magnet-wrench': { name: 'Šroubovák', icon: '🔧' },
-  shield: { name: 'Štít', icon: '🛡️' },
-  peashooter: { name: 'Kuličkovka', icon: '🔫' },
-  hammer: { name: 'Kladívko', icon: '🔨' },
-  'spinning-top': { name: 'Káča', icon: '🌀' },
-  'bubble-blower': { name: 'Bublifuk', icon: '🫧' },
-  glue: { name: 'Lepidlo', icon: '🧪' },
-};
-
-function ItemAndHealth({
-  player,
-  compact = false,
-}: {
-  player: 1 | 2;
-  compact?: boolean;
-}) {
-  const heldItem = useGameStore((s) =>
-    player === 2 ? s.p2HeldItem : s.heldItem,
-  );
-  const heldItemCharges = useGameStore((s) =>
-    player === 2 ? s.p2HeldItemCharges : s.heldItemCharges,
-  );
-  const damageMask = useGameStore((s) =>
-    player === 2 ? s.p2DamageMask : s.damageMask,
-  );
-  const hp = useGameStore((s) => (player === 2 ? s.p2Hp : s.hp));
-  const maxHp = useGameStore((s) => (player === 2 ? s.p2MaxHp : s.maxHp));
-  const itemKey = useGameStore((s) => s.keyBindings[player - 1].item);
-  const broken = countBrokenParts(damageMask);
-  const meta = heldItem ? ITEM_META[heldItem] : null;
-  const isShield = heldItem === 'shield';
-  const hpPct = Math.max(0, Math.min(100, (hp / Math.max(1, maxHp)) * 100));
-  const hpColor =
-    hpPct > 60 ? 'bg-emerald-400' : hpPct > 30 ? 'bg-amber-400' : 'bg-rose-500';
-
-  return (
-    <div className="flex flex-wrap items-center gap-2 pointer-coarse:hidden">
-      <div
-        className={`flex items-center gap-1.5 rounded-xl border px-2.5 py-1 ${
-          isShield
-            ? 'border-sky-400/80 bg-sky-950/90 text-sky-200'
-            : meta
-              ? 'border-amber-400/70 bg-slate-900/90 text-amber-200'
-              : 'border-dashed border-white/25 bg-slate-900/70 text-slate-400'
-        } ${compact ? 'text-xs' : 'text-sm'}`}
-      >
-        <span aria-hidden="true">{meta ? meta.icon : '❓'}</span>
-        <span className="font-bold">{meta ? meta.name : 'Krabička'}</span>
-        {heldItemCharges > 1 && (
-          <span className="rounded bg-amber-400/25 px-1 font-sans text-[10px] font-black text-amber-200 tabular-nums">
-            ×{heldItemCharges}
-          </span>
-        )}
-        {isShield ? (
-          <>
-            <span className="rounded bg-sky-400/20 px-1 font-sans text-[10px] font-bold text-sky-200">
-              AUTO
-            </span>
-            <span
-              title="Pasivní štít — klávesou ho zahodíš"
-              className="rounded bg-white/10 px-1 font-sans text-[10px] font-semibold text-sky-100 pointer-coarse:hidden"
-            >
-              Zahodit: {formatKeyCode(itemKey)}
-            </span>
-          </>
-        ) : (
-          <span className="rounded bg-white/10 px-1 font-sans text-[10px] font-semibold text-slate-200 pointer-coarse:hidden">
-            {formatKeyCode(itemKey)}
-          </span>
-        )}
-      </div>
-
-      <div className="flex items-center gap-1.5 rounded-xl bg-slate-900/85 px-2.5 py-1">
-        <span aria-hidden="true" className="text-xs leading-none">
-          ❤️
-        </span>
-        <div
-          className={`overflow-hidden rounded-full bg-slate-700 ${
-            compact ? 'h-2 w-14' : 'h-2.5 w-20'
-          }`}
-        >
-          <div
-            className={`h-full rounded-full transition-all duration-150 ${hpColor}`}
-            style={{ width: `${hpPct}%` }}
-          />
-        </div>
-        <span className="font-sans text-[11px] font-bold text-slate-100 tabular-nums">
-          {hp}
-        </span>
-
-        <span className="mx-0.5 h-3 w-px bg-white/20" />
-
-        <div className="flex items-center gap-1">
-          {[0, 1, 2, 3].map((bit) => {
-            const intact = (damageMask & (1 << bit)) === 0;
-            return (
-              <span
-                key={bit}
-                title={intact ? 'Díl drží' : 'Upadlý díl'}
-                className={`h-2 w-2 rounded-full ${
-                  intact ? 'bg-emerald-400' : 'bg-rose-500/70'
-                }`}
-              />
-            );
-          })}
-        </div>
-        {(broken >= 3 || hpPct <= 30) && (
-          <span className="ml-0.5 text-[10px] font-bold text-rose-300">
-            Seber šroubek!
-          </span>
-        )}
-      </div>
-    </div>
-  );
-}
 
 export function HudOverlay() {
   const phase = useGameStore((s) => s.phase);
@@ -207,7 +85,6 @@ export function HudOverlay() {
           <div className="flex items-start justify-between">
             <div className="flex flex-col items-start gap-2">
               <LapPanel />
-              <ItemAndHealth player={1} />
               <LiveStandings size={isLapHighlight ? 'expanded' : 'normal'} />
               <div className="flex items-center gap-2 rounded-lg bg-slate-900/60 px-3 py-1.5 text-xs font-medium">
                 <span>{fps} FPS</span>
@@ -397,16 +274,13 @@ function SplitView({ player }: { player: 1 | 2 }) {
 
       <div className="flex items-start justify-between gap-2">
         <div className="flex min-w-0 flex-col items-start gap-1.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <span
-              className={`rounded-md px-2 py-0.5 text-xs font-bold text-white ${
-                isFirst ? 'bg-red-600/90' : 'bg-blue-600/90'
-              }`}
-            >
-              Hráč {player}
-            </span>
-            <ItemAndHealth player={player} compact />
-          </div>
+          <span
+            className={`rounded-md px-2 py-0.5 text-xs font-bold text-white ${
+              isFirst ? 'bg-red-600/90' : 'bg-blue-600/90'
+            }`}
+          >
+            Hráč {player}
+          </span>
           <LapPanel player={player} compact />
           {isFirst && (
             <LiveStandings size={isLapHighlight ? 'expanded' : 'compact'} />
