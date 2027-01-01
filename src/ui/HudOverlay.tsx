@@ -50,7 +50,7 @@ function ItemAndHealth({
     hpPct > 60 ? 'bg-emerald-400' : hpPct > 30 ? 'bg-amber-400' : 'bg-rose-500';
 
   return (
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="flex flex-wrap items-center gap-2 pointer-coarse:hidden">
       <div
         className={`flex items-center gap-1.5 rounded-xl border px-2.5 py-1 ${
           isShield
