@@ -24,7 +24,7 @@ export interface Quat {
   w: number;
 }
 
-export type StunKind = 'none' | 'spin' | 'daze';
+export type StunKind = 'none' | 'spin' | 'daze' | 'squash' | 'bubble';
 export type CarryKind = 'none' | 'place' | 'fall' | 'repair' | 'nudge';
 
 export interface InputCommand {
@@ -33,13 +33,12 @@ export interface InputCommand {
   throttle: number;
   /** -1 = left, 0 = straight, 1 = right */
   steer: number;
-  drift: boolean;
   useItem: boolean;
   reset?: boolean;
 }
 
 /** What steers a car: the same for a player, a bot and later a remote player. */
-export type CarInput = Pick<InputCommand, 'throttle' | 'steer' | 'drift'> & {
+export type CarInput = Pick<InputCommand, 'throttle' | 'steer'> & {
   useItem?: boolean;
   reset?: boolean;
 };
@@ -50,10 +49,23 @@ export type ItemKind =
   | 'lego'
   | 'spring-boost'
   | 'magnet-wrench'
-  | 'shield';
+  | 'shield'
+  | 'peashooter'
+  | 'hammer'
+  | 'spinning-top'
+  | 'bubble-blower'
+  | 'glue';
 
 export type PickupKind = 'item-box' | 'screw' | 'nut';
-export type HazardKind = 'homing-marble' | 'lego' | 'bomb-blast';
+export type HazardKind =
+  | 'homing-marble'
+  | 'lego'
+  | 'bomb-blast'
+  | 'pea'
+  | 'hammer-hit'
+  | 'spinning-top'
+  | 'bubble'
+  | 'glue';
 
 export interface PickupSnapshot {
   id: number;
@@ -88,9 +100,6 @@ export interface CarSnapshot {
   up: Vec3;
   speed: number;
   steer: number;
-  isDrifting: boolean;
-  /** Drift mini-turbo charge tier: 0 = none, 1 = mini, 2 = super. */
-  driftLevel: 0 | 1 | 2;
   isGrounded: boolean;
   /** A hand carries the car to the grid or back to the road it fell off. */
   isHeld: boolean;
@@ -108,6 +117,8 @@ export interface CarSnapshot {
   maxHp: number;
   /** Currently held Mario Kart-style item, or null. */
   heldItem: ItemKind | null;
+  /** Remaining uses/charges for the held item (0 when empty). */
+  heldItemCharges: number;
   /** Active speed boost from a boost pad or item. */
   isBoosting: boolean;
   /** Brief spin-out or daze after getting hit by a weapon. */

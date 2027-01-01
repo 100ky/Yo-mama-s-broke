@@ -11,8 +11,7 @@ import {
   type PlayerKeyBindings,
 } from './keyBindings';
 
-export type TouchAction =
-  'left' | 'right' | 'gas' | 'brake' | 'drift' | 'item' | 'reset';
+export type TouchAction = 'left' | 'right' | 'gas' | 'brake' | 'item' | 'reset';
 
 export class InputManager {
   private readonly keys = new Set<string>();
@@ -107,10 +106,6 @@ export class InputManager {
     const right =
       this.keys.has(bindings.right) ||
       (includeTouch && this.touch.has('right'));
-    const drift =
-      this.keys.has(bindings.drift) ||
-      (includeTouch && this.touch.has('drift')) ||
-      Boolean(gamepad?.drift);
     const useItem =
       this.keys.has(bindings.item) ||
       (includeTouch && this.touch.has('item')) ||
@@ -133,7 +128,6 @@ export class InputManager {
       tick,
       throttle: kbThrottle !== 0 ? kbThrottle : (gamepad?.throttle ?? 0),
       steer,
-      drift,
       useItem,
       reset,
     };

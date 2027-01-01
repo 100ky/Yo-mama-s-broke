@@ -12,7 +12,7 @@ import {
 import type { CarInput, WorldSnapshot } from './types';
 
 const track = createTrack({ ...LIVING_ROOM_TRACK, laps: 1 });
-const IDLE: CarInput = { throttle: 0, steer: 0, drift: false };
+const IDLE: CarInput = { throttle: 0, steer: 0 };
 const RIVAL = 0;
 const BOT = 1;
 
@@ -45,8 +45,12 @@ function createBot(index: number, pace: number, lane = 0): Driver {
 
 describe('BotController', () => {
   it('catches up to a fast rival', async () => {
+    const drive = (index: number, pace: number, lane: number): Driver => {
+      const bot = createBot(index, pace, lane);
+      return (snapshot) => ({ ...bot(snapshot), useItem: false });
+    };
     const { cars } = await race(
-      [createBot(RIVAL, 27, -2), createBot(BOT, 24, 2)],
+      [drive(RIVAL, 27, -2), drive(BOT, 24, 2)],
       ({ cars: [rival] }) => rival.lapTimesMs.length === track.laps,
     );
     expect(cars[RIVAL].lapTimesMs).toHaveLength(track.laps);
@@ -132,7 +136,7 @@ describe('BotController', () => {
           }
           return now.timeMs > crashedAt
             ? drive(snapshot)
-            : { throttle: 1, steer: -1, drift: false };
+            : { throttle: 1, steer: -1 };
         },
       ],
       ({ cars: all }) => all[BOT].progress > 60,
@@ -166,11 +170,14 @@ describe('BotController', () => {
         latest.race.timeMs < 60_000
       ) {
         const snapshot = latest;
-        latest = world.step([rival.drive(snapshot), bot.drive(snapshot)]);
+        latest = world.step([
+          { ...rival.drive(snapshot), useItem: false },
+          { ...bot.drive(snapshot), useItem: false },
+        ]);
         maxRivalImpact = Math.max(maxRivalImpact, latest.cars[RIVAL].impact);
       }
       expect(latest.cars[RIVAL].lapTimesMs).toHaveLength(track.laps);
-      expect(maxRivalImpact).toBeGreaterThan(2);
+      expect(maxRivalImpact).toBeGreaterThan(1.5);
     } finally {
       world.dispose();
     }

@@ -1,4 +1,5 @@
 import { createPrng, type Prng } from './prng';
+import { findHammerTargetIndex } from './SimulationWorld';
 import {
   locateObstacles,
   locateOnTrack,
@@ -24,19 +25,19 @@ export interface BotSkill {
   lane: number;
   /** 0..1: eagerness to shove/sideswipe nearby moving cars. */
   aggression?: number;
-  /** 0..1: frequency of driving mistakes (wide bends, over-drift, etc.). */
+  /** 0..1: frequency of driving mistakes (wide bends, hesitating, etc.). */
   clumsiness?: number;
 }
 
-type MistakeKind = 'wide' | 'overdrift' | 'hesitate' | 'bad-jump';
+type MistakeKind = 'wide' | 'hesitate' | 'bad-jump';
 
 const STEER_GAIN = 3;
 /** The steering target lies this far ahead [m]. */
 const AIM_DISTANCE = 10;
 /** It comes closer in front of an obstacle, but only up to here [m]. */
 const MIN_AIM_DISTANCE = 4;
-/** Direction error that is worth a drift [rad]. */
-const DRIFT_ERROR = 0.35;
+/** Direction error that is worth dropping a lego brick behind [rad]. */
+const CORNER_LEGO_ERROR = 0.35;
 /** Throttle that only makes up for the drag. */
 const HOLD_THROTTLE = 0.25;
 
@@ -58,7 +59,7 @@ const AGGRESSIVE_PASSING_ROOM = 1.7;
 /** Room between a passing car and the wall [m]. */
 const WALL_ROOM = 1.3;
 /** Bends that would need a car to turn faster than this end in the wall [rad/s]. */
-const MAX_BEND_TURN = 3.5;
+const MAX_BEND_TURN = 2.45;
 /** A bot looks out for them this far ahead [m] and slows down like this [m/s²]. */
 const BEND_OUTLOOK = 30;
 const BEND_BRAKING = 26;
@@ -161,7 +162,7 @@ export class BotController {
       this.stuckTicks = 0;
       this.itemHoldTicks = 0;
       this.resetTransient();
-      return { throttle: 0, steer: 0, drift: false, useItem: false };
+      return { throttle: 0, steer: 0, useItem: false };
     }
 
     const aggression = this.skill.aggression ?? 0;
@@ -278,19 +279,11 @@ export class BotController {
       car.yaw;
     const error = Math.atan2(Math.sin(turn), Math.cos(turn));
     let steer = clamp(-error * STEER_GAIN, 1);
-    let drift = Math.abs(error) > DRIFT_ERROR;
     let throttle = Math.max(0, Math.min(1, pace - car.speed + HOLD_THROTTLE));
 
     if (this.mistake === 'wide') {
       steer *= 0.32;
       throttle *= 0.72;
-    } else if (this.mistake === 'overdrift') {
-      drift = true;
-      throttle *= 0.65;
-      steer = clamp(
-        steer + this.mistakeSide * 0.58 * Math.sin(this.mistakeTicks * 0.25),
-        1,
-      );
     } else if (this.mistake === 'hesitate') {
       throttle = this.mistakeTicks > this.mistakeHalf ? -0.35 : 0.15;
     } else if (this.mistake === 'bad-jump') {
@@ -312,7 +305,7 @@ export class BotController {
     if (this.isBackingAway(car)) {
       this.clearMistake();
       this.clearRam();
-      return { throttle: -1, steer, drift: false, useItem: false };
+      return { throttle: -1, steer, useItem: false };
     }
     const useItem =
       !hasFinished &&
@@ -328,7 +321,6 @@ export class BotController {
     return {
       throttle,
       steer,
-      drift,
       useItem,
     };
   }
@@ -422,8 +414,9 @@ export class BotController {
     }
     if (item === 'magnet-wrench') {
       return (
-        !hasObstacle &&
-        (countBrokenParts(car.damageMask) >= 2 || this.itemHoldTicks > 120)
+        car.hp < car.maxHp * 0.75 ||
+        countBrokenParts(car.damageMask) >= 2 ||
+        this.itemHoldTicks > 120
       );
     }
     if (item === 'spring-boost') {
@@ -431,6 +424,50 @@ export class BotController {
         !hasObstacle &&
         (Math.abs(error) < 0.22 || isNearJump || this.itemHoldTicks > 140)
       );
+    }
+    if (item === 'peashooter') {
+      for (const other of cars) {
+        if (
+          other === car ||
+          other.isHeld ||
+          other.lapTimesMs.length >= totalLaps
+        ) {
+          continue;
+        }
+        const ahead = this.wrap(other.progress - car.progress);
+        if (
+          ahead >= 2 &&
+          ahead <= 32 &&
+          Math.abs(other.lateral - car.lateral) <= 3.5
+        ) {
+          return true;
+        }
+      }
+      return false;
+    }
+    if (item === 'hammer') {
+      if (findHammerTargetIndex(cars, this.index) !== -1) {
+        this.itemHoldTicks = 0;
+        return true;
+      }
+      return false;
+    }
+    if (item === 'spinning-top') {
+      for (const other of cars) {
+        if (
+          other === car ||
+          other.isHeld ||
+          other.lapTimesMs.length >= totalLaps
+        ) {
+          continue;
+        }
+        const ahead = this.wrap(other.progress - car.progress);
+        if (ahead >= 5 && ahead <= 55) {
+          this.itemHoldTicks = 0;
+          return true;
+        }
+      }
+      return this.itemHoldTicks > 180;
     }
     if (item === 'homing-marble') {
       for (const other of cars) {
@@ -448,16 +485,16 @@ export class BotController {
       }
       return this.itemHoldTicks > 300;
     }
-    // lego: drop when a rival trails behind or when cornering
+    // lego, glue, bubble-blower: drop when a rival trails behind or when cornering
     for (const other of cars) {
       if (other === car || other.isHeld) continue;
       const behind = this.wrap(car.progress - other.progress);
-      if (behind >= 1 && behind <= 18) {
+      if (behind >= 1 && behind <= 22) {
         this.itemHoldTicks = 0;
         return true;
       }
     }
-    return Math.abs(error) > DRIFT_ERROR && this.itemHoldTicks > 90;
+    return Math.abs(error) > CORNER_LEGO_ERROR && this.itemHoldTicks > 90;
   }
 
   private resetTransient(): void {
@@ -633,38 +670,20 @@ export class BotController {
 
     if (Math.abs(sample.curvature) > BEND_CURVATURE) {
       if (this.prng.next() < clumsiness * 0.36) {
-        if (this.prng.next() < 0.65) {
-          this.startMistake(
-            'wide',
-            this.prng.range(42, 64),
-            -Math.sign(sample.curvature),
-            nextCooldown,
-          );
-        } else {
-          this.startMistake(
-            'overdrift',
-            this.prng.range(36, 56),
-            Math.sign(sample.curvature) || 1,
-            nextCooldown,
-          );
-        }
+        this.startMistake(
+          'wide',
+          this.prng.range(42, 64),
+          -Math.sign(sample.curvature) || 1,
+          nextCooldown,
+        );
       }
     } else if (this.prng.next() < clumsiness * 0.14) {
-      if (this.prng.next() < 0.55) {
-        this.startMistake(
-          'overdrift',
-          this.prng.range(34, 52),
-          this.prng.next() < 0.5 ? -1 : 1,
-          nextCooldown,
-        );
-      } else {
-        this.startMistake(
-          'hesitate',
-          this.prng.range(32, 50),
-          this.prng.next() < 0.5 ? -1 : 1,
-          nextCooldown,
-        );
-      }
+      this.startMistake(
+        'hesitate',
+        this.prng.range(32, 50),
+        this.prng.next() < 0.5 ? -1 : 1,
+        nextCooldown,
+      );
     }
   }
 

@@ -171,8 +171,8 @@ describe('two-player mode and keybindings', () => {
   });
 
   it('updates and resets keybindings cleanly', () => {
-    store().bindControlKey(1, 'drift', 'KeyB');
-    expect(store().keyBindings[0].drift).toBe('KeyB');
+    store().bindControlKey(1, 'reset', 'KeyB');
+    expect(store().keyBindings[0].reset).toBe('KeyB');
     store().resetKeyBindings();
     expect(store().keyBindings).toEqual(DEFAULT_KEY_BINDINGS);
   });

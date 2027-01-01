@@ -23,8 +23,6 @@ function sampleSnapshot(): WorldSnapshot {
         up: { x: 0, y: 1, z: 0 },
         speed: 18.456,
         steer: -0.5,
-        isDrifting: true,
-        driftLevel: 2,
         isGrounded: true,
         isHeld: false,
         carryKind: 'none',
@@ -34,6 +32,7 @@ function sampleSnapshot(): WorldSnapshot {
         hp: 75,
         maxHp: 100,
         heldItem: 'bomb',
+        heldItemCharges: 1,
         isBoosting: true,
         isStunned: false,
         stunKind: 'none',
@@ -94,7 +93,6 @@ describe('network protocol', () => {
       tick: 99,
       throttle: 1,
       steer: -0.75,
-      drift: true,
       useItem: false,
       reset: true,
     });
@@ -102,7 +100,6 @@ describe('network protocol', () => {
       tick: 99,
       throttle: 1,
       steer: -0.75,
-      drift: true,
       useItem: false,
       reset: true,
     });
@@ -110,14 +107,12 @@ describe('network protocol', () => {
       tick: 100,
       throttle: 0,
       steer: 0,
-      drift: false,
       useItem: true,
     });
     expect(decodeInput(encodedNoReset)).toEqual({
       tick: 100,
       throttle: 0,
       steer: 0,
-      drift: false,
       useItem: true,
       reset: false,
     });
@@ -139,8 +134,6 @@ describe('network protocol', () => {
     expect(decoded?.race.timeMs).toBe(12346);
     expect(decoded?.cars[0].id).toBe('p-host');
     expect(decoded?.cars[0].heldItem).toBe('bomb');
-    expect(decoded?.cars[0].isDrifting).toBe(true);
-    expect(decoded?.cars[0].driftLevel).toBe(2);
     expect(decoded?.cars[0].isBoosting).toBe(true);
     expect(decoded?.cars[0].isHeld).toBe(false);
     expect(decoded?.cars[0].carryKind).toBe('none');
@@ -158,12 +151,18 @@ describe('network protocol', () => {
     special.cars = [
       {
         ...special.cars[0],
+        heldItem: 'hammer',
+        heldItemCharges: 3,
         isStunned: true,
-        stunKind: 'daze',
+        stunKind: 'squash',
         isHeld: true,
         carryKind: 'repair',
         isInvulnerable: true,
       },
+    ];
+    special.hazards = [
+      { id: 10, kind: 'bubble', position: { x: 1, y: 1, z: 1 }, yaw: 0 },
+      { id: 11, kind: 'glue', position: { x: 2, y: 0, z: 2 }, yaw: 0 },
     ];
     const decodedSpecial = decodeSnapshot(
       encodeSnapshot(special),
@@ -171,11 +170,17 @@ describe('network protocol', () => {
       pickupLayout,
       movableLayout,
     );
+    expect(decodedSpecial?.cars[0].heldItem).toBe('hammer');
+    expect(decodedSpecial?.cars[0].heldItemCharges).toBe(3);
     expect(decodedSpecial?.cars[0].isStunned).toBe(true);
-    expect(decodedSpecial?.cars[0].stunKind).toBe('daze');
+    expect(decodedSpecial?.cars[0].stunKind).toBe('squash');
     expect(decodedSpecial?.cars[0].isHeld).toBe(true);
     expect(decodedSpecial?.cars[0].carryKind).toBe('repair');
     expect(decodedSpecial?.cars[0].isInvulnerable).toBe(true);
+    expect(decodedSpecial?.hazards.map((h) => h.kind)).toEqual([
+      'bubble',
+      'glue',
+    ]);
   });
 
   it('interpolates snapshots smoothly and skips teleport smears', () => {

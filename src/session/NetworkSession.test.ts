@@ -78,7 +78,6 @@ const GAS: InputCommand = {
   tick: 0,
   throttle: 1,
   steer: 0,
-  drift: false,
   useItem: false,
 };
 
@@ -86,7 +85,6 @@ const IDLE: InputCommand = {
   tick: 0,
   throttle: 0,
   steer: 0,
-  drift: false,
   useItem: false,
 };
 

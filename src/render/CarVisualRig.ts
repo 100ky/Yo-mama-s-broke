@@ -31,10 +31,6 @@ const SOLID_DISTANCE = 5.4;
 const GHOST_OPACITY = 0.2;
 /** Farther from the camera nobody would notice the shadow of a toy [m]. */
 const SHADOW_DISTANCE = 64;
-/** Arcade visual slip angle when sliding through a drift [rad]. */
-const DRIFT_SLIP_YAW = 0.24;
-const DRIFT_HOP_DURATION = 0.18;
-const DRIFT_HOP_HEIGHT = 0.19;
 const DAZE_STAR_COUNT = 4;
 const DAZE_RING_RADIUS = 0.82;
 
@@ -100,9 +96,6 @@ export abstract class CarVisualRig {
   private lastDamageMask = 0;
   private rattleTime = 0;
   private isInvulnerable = false;
-  private driftSlipYaw = 0;
-  private driftHopTime = 0;
-  private wasDrifting = false;
   private readonly debrisVelocity: Vec3 = { x: 0, y: 0, z: 0 };
   private readonly material: THREE.MeshStandardMaterial;
   private readonly baseMetalness: number;
@@ -132,8 +125,26 @@ export abstract class CarVisualRig {
     vertexColors: true,
     fog: false,
   });
+  private readonly bubbleTrap: THREE.Mesh;
+  private readonly bubbleTrapMaterial = new THREE.MeshPhongMaterial({
+    color: 0xa5f3fc,
+    emissive: 0xc4b5fd,
+    emissiveIntensity: 0.25,
+    shininess: 110,
+    transparent: true,
+    opacity: 0.36,
+    depthWrite: false,
+  });
+  private readonly hammerReticle: THREE.Mesh;
+  private readonly hammerReticleMaterial = new THREE.MeshBasicMaterial({
+    color: 0xf43f5e,
+    transparent: true,
+    opacity: 0.9,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    fog: false,
+  });
   private readonly ownedGeometries: THREE.BufferGeometry[] = [];
-  private readonly visualForward = new THREE.Vector3();
   private readonly nextUp = new THREE.Vector3();
   private readonly right = new THREE.Vector3();
   private readonly back = new THREE.Vector3();
@@ -168,6 +179,22 @@ export abstract class CarVisualRig {
     this.dazeRing.renderOrder = 3;
     this.dazeRing.visible = false;
     this.root.add(this.dazeRing);
+    this.bubbleTrap = new THREE.Mesh(
+      new THREE.SphereGeometry(1.65, 16, 12).translate(0, 1.65, 0),
+      this.bubbleTrapMaterial,
+    );
+    this.bubbleTrap.name = 'bubble_trap';
+    this.bubbleTrap.renderOrder = 3;
+    this.bubbleTrap.visible = false;
+    this.bodyTilt.add(this.bubbleTrap);
+    this.hammerReticle = new THREE.Mesh(
+      new THREE.RingGeometry(0.9, 1.18, 24).rotateX(-Math.PI / 2),
+      this.hammerReticleMaterial,
+    );
+    this.hammerReticle.name = 'hammer_reticle';
+    this.hammerReticle.renderOrder = 4;
+    this.hammerReticle.visible = false;
+    this.root.add(this.hammerReticle);
   }
 
   /** Registers a mesh as detachable (bits 0..3 of CarSnapshot.damageMask). */
@@ -175,15 +202,26 @@ export abstract class CarVisualRig {
     this.detachableParts.push(mesh);
   }
 
+  /** Shows a pulsing lock-on ring above a rival in hammer range. */
+  setHammerTargeted(targeted: boolean): void {
+    this.hammerReticle.visible = targeted;
+    if (targeted) {
+      this.hammerReticle.position.y = this.gripHeight + 0.55;
+      const pulse = 1 + Math.sin(this.rattleTime * 14) * 0.14;
+      this.hammerReticle.scale.setScalar(pulse);
+    }
+  }
+
   /** Restores all detached parts (used when restarting or showing in menu). */
   resetDamage(): void {
     this.lastDamageMask = 0;
     this.isInvulnerable = false;
-    this.driftSlipYaw = 0;
-    this.driftHopTime = 0;
-    this.wasDrifting = false;
     this.shieldBubble.visible = false;
     this.dazeRing.visible = false;
+    this.bubbleTrap.visible = false;
+    this.hammerReticle.visible = false;
+    this.bodyTilt.scale.set(1, 1, 1);
+    this.bodyTilt.position.y = 0;
     for (const part of this.detachableParts) {
       part.visible = true;
     }
@@ -298,25 +336,7 @@ export abstract class CarVisualRig {
     const y = prev.position.y + (curr.position.y - prev.position.y) * alpha;
     const z = prev.position.z + (curr.position.z - prev.position.z) * alpha;
 
-    const driftingNow =
-      curr.isDrifting && curr.isGrounded && !curr.isHeld && curr.speed > 6;
-    if (!this.wasDrifting && driftingNow) {
-      this.driftHopTime = DRIFT_HOP_DURATION;
-    }
-    this.wasDrifting = driftingNow;
-    if (this.driftHopTime > 0) {
-      this.driftHopTime = Math.max(0, this.driftHopTime - dt);
-    }
-    const hopY =
-      this.driftHopTime > 0
-        ? Math.sin((this.driftHopTime / DRIFT_HOP_DURATION) * Math.PI) *
-          DRIFT_HOP_HEIGHT
-        : 0;
-    const targetSlip = driftingNow ? -curr.steer * DRIFT_SLIP_YAW : 0;
-    this.driftSlipYaw +=
-      (targetSlip - this.driftSlipYaw) * (1 - Math.exp(-10 * dt));
-
-    this.root.position.set(x, y + hopY, z);
+    this.root.position.set(x, y, z);
 
     this.yaw = lerpAngle(prev.yaw, curr.yaw, alpha);
     this.up.copy(prev.up).lerp(this.nextUp.copy(curr.up), alpha).normalize();
@@ -330,8 +350,7 @@ export abstract class CarVisualRig {
         ? Math.sin(this.rattleTime * 34) * 0.055
         : 0;
     const dazeWobble = isDazed ? Math.sin(this.rattleTime * 22) * 0.14 : 0;
-    const targetRoll =
-      curr.steer * (curr.isDrifting ? 0.16 : 0.08) + rattle + dazeWobble;
+    const targetRoll = curr.steer * 0.08 + rattle + dazeWobble;
     this.bodyTilt.rotation.z +=
       (targetRoll - this.bodyTilt.rotation.z) * (1 - Math.exp(-12 * dt));
 
@@ -340,6 +359,27 @@ export abstract class CarVisualRig {
       this.dazeRing.position.y =
         this.gripHeight + 0.55 + Math.sin(this.rattleTime * 11) * 0.08;
       this.dazeRing.rotation.y += dt * 7.5;
+    }
+
+    const isSquashed = curr.stunKind === 'squash' && !curr.isHeld;
+    const isBubbled = curr.stunKind === 'bubble' && !curr.isHeld;
+    const scaleFollow = 1 - Math.exp(-14 * dt);
+    const tx = isSquashed ? 1.28 : 1;
+    const ty = isSquashed ? 0.34 : 1;
+    const tz = isSquashed ? 1.24 : 1;
+    this.bodyTilt.scale.set(
+      this.bodyTilt.scale.x + (tx - this.bodyTilt.scale.x) * scaleFollow,
+      this.bodyTilt.scale.y + (ty - this.bodyTilt.scale.y) * scaleFollow,
+      this.bodyTilt.scale.z + (tz - this.bodyTilt.scale.z) * scaleFollow,
+    );
+    const targetLift = isBubbled
+      ? 0.85 + Math.sin(this.rattleTime * 6) * 0.14
+      : 0;
+    this.bodyTilt.position.y +=
+      (targetLift - this.bodyTilt.position.y) * scaleFollow;
+    this.bubbleTrap.visible = isBubbled;
+    if (isBubbled) {
+      this.bubbleTrap.position.y = -0.85;
     }
 
     if (curr.damageMask !== this.lastDamageMask) {
@@ -381,9 +421,6 @@ export abstract class CarVisualRig {
     this.shine(0);
     this.root.position.copy(position);
     this.yaw = yaw;
-    this.driftSlipYaw = 0;
-    this.driftHopTime = 0;
-    this.wasDrifting = false;
     this.up.set(0, 1, 0);
     this.turnRoot();
     this.bodyTilt.rotation.z = 0;
@@ -401,13 +438,8 @@ export abstract class CarVisualRig {
       .set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw))
       .projectOnPlane(this.up)
       .normalize();
-    const visualYaw = this.yaw + this.driftSlipYaw;
-    this.visualForward
-      .set(-Math.sin(visualYaw), 0, -Math.cos(visualYaw))
-      .projectOnPlane(this.up)
-      .normalize();
-    this.right.crossVectors(this.visualForward, this.up).normalize();
-    this.back.copy(this.visualForward).negate();
+    this.right.crossVectors(this.forward, this.up).normalize();
+    this.back.copy(this.forward).negate();
     this.basis.makeBasis(this.right, this.up, this.back);
     this.root.quaternion.setFromRotationMatrix(this.basis);
   }
@@ -455,5 +487,9 @@ export abstract class CarVisualRig {
     this.shieldMaterial.dispose();
     this.dazeRing.geometry.dispose();
     this.dazeMaterial.dispose();
+    this.bubbleTrap.geometry.dispose();
+    this.bubbleTrapMaterial.dispose();
+    this.hammerReticle.geometry.dispose();
+    this.hammerReticleMaterial.dispose();
   }
 }

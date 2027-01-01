@@ -3,6 +3,7 @@ import { LocalSession } from '../session/LocalSession';
 import type { SessionDriver } from '../session/SessionDriver';
 import { DEFAULT_PAINT, type PaintFinishId } from '../sim/cosmetics';
 import type { RacerDefinition, ToyKind } from '../sim/racers';
+import { findHammerTargetIndex } from '../sim/SimulationWorld';
 import { createTrack, type Track, type TrackDefinition } from '../sim/track';
 import {
   buildFromUpgrades,
@@ -258,6 +259,18 @@ export class Stage {
       rig.shine(isHeld ? 0 : this.room.getDarkness(rig.root.position));
     }
     if (curr.race.countdownTicks === 0) {
+      const targeted = new Set<number>();
+      for (const idx of this.playerIndices) {
+        const pCar = curr.cars[idx];
+        if (pCar?.heldItem === 'hammer' && !pCar.isHeld) {
+          const targetIdx = findHammerTargetIndex(curr.cars, idx);
+          if (targetIdx !== -1) targeted.add(targetIdx);
+        }
+      }
+      for (let i = 0; i < this.rigs.length; i += 1) {
+        this.rigs[i].setHammerTargeted(targeted.has(i));
+      }
+
       for (let s = 0; s < Math.min(2, this.playerIndices.length); s += 1) {
         const idx = this.playerIndices[s];
         const prevCar = prev.cars[idx];
@@ -270,7 +283,11 @@ export class Stage {
           );
         }
         if (!prevCar.isStunned && currCar.isStunned) {
-          this.pendingShake[s] = Math.min(0.65, this.pendingShake[s] + 0.45);
+          this.pendingShake[s] = Math.min(
+            0.65,
+            this.pendingShake[s] +
+              (currCar.stunKind === 'squash' ? 0.55 : 0.45),
+          );
         }
         for (const hazard of curr.hazards) {
           if (hazard.kind !== 'bomb-blast') continue;

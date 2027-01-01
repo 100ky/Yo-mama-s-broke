@@ -97,11 +97,28 @@ const ITEM_LIST: readonly ItemKind[] = [
   'spring-boost',
   'magnet-wrench',
   'shield',
+  'peashooter',
+  'hammer',
+  'spinning-top',
+  'bubble-blower',
+  'glue',
 ];
 const HAZARD_LIST: readonly HazardKind[] = [
   'homing-marble',
   'lego',
   'bomb-blast',
+  'pea',
+  'hammer-hit',
+  'spinning-top',
+  'bubble',
+  'glue',
+];
+const STUN_LIST: readonly StunKind[] = [
+  'none',
+  'spin',
+  'daze',
+  'squash',
+  'bubble',
 ];
 const CARRY_LIST: readonly CarryKind[] = [
   'none',
@@ -136,7 +153,6 @@ interface EncodedInputPacket {
   k: number;
   th: number;
   st: number;
-  d: 0 | 1;
   u: 0 | 1;
   r?: 0 | 1;
 }
@@ -147,7 +163,6 @@ export function encodeInput(input: InputCommand): string {
     k: input.tick,
     th: r2(input.throttle),
     st: r2(input.steer),
-    d: input.drift ? 1 : 0,
     u: input.useItem ? 1 : 0,
     ...(input.reset ? { r: 1 as const } : {}),
   };
@@ -170,7 +185,6 @@ export function decodeInput(raw: string): InputCommand | null {
       tick: data.k,
       throttle,
       steer,
-      drift: data.d === 1,
       useItem: data.u === 1,
       reset: data.r === 1,
     };
@@ -189,7 +203,7 @@ type EncodedCar = [
   number, // up.z
   number, // speed
   number, // steer
-  number, // flags: drift(1)|ground(2)|held(4)|boost(8)|stun(16)|wrong(32)
+  number, // flags: ground(2)|held(4)|boost(8)|stun(16)|wrong(32)|carry(9..11)|invuln(4096)|stunKind(13..15)|charges(16..19)
   number, // impact
   number, // damageMask
   number, // hp
@@ -240,17 +254,18 @@ export function encodeSnapshot(snapshot: WorldSnapshot): string {
   const { tick, race, cars, pickups, hazards, movables } = snapshot;
   const encodedCars: EncodedCar[] = cars.map((car) => {
     const carryCode = Math.max(0, CARRY_LIST.indexOf(car.carryKind));
+    const stunCode = Math.max(0, STUN_LIST.indexOf(car.stunKind));
+    const chargesCode = Math.min(15, Math.max(0, car.heldItemCharges));
     const flags =
-      (car.isDrifting ? 1 : 0) |
       (car.isGrounded ? 2 : 0) |
       (car.isHeld ? 4 : 0) |
       (car.isBoosting ? 8 : 0) |
       (car.isStunned ? 16 : 0) |
       (car.isWrongWay ? 32 : 0) |
-      ((car.driftLevel & 3) << 6) |
-      (car.stunKind === 'daze' ? 256 : 0) |
       ((carryCode & 7) << 9) |
-      (car.isInvulnerable ? 4096 : 0);
+      (car.isInvulnerable ? 4096 : 0) |
+      ((stunCode & 7) << 13) |
+      ((chargesCode & 15) << 16);
     const itemIndex = car.heldItem ? ITEM_LIST.indexOf(car.heldItem) + 1 : 0;
     return [
       r2(car.position.x),
@@ -336,14 +351,13 @@ export function decodeSnapshot(
       const row = packet.c[i];
       if (!Array.isArray(row) || row.length < 20) continue;
       const flags = row[9];
-      const rawDriftLevel = (flags >> 6) & 3;
       const isStunned = (flags & 16) !== 0;
       const isHeld = (flags & 4) !== 0;
+      const rawStunCode = (flags >> 13) & 7;
       const stunKind: StunKind = isStunned
-        ? (flags & 256) !== 0
-          ? 'daze'
-          : 'spin'
+        ? (STUN_LIST[rawStunCode] ?? 'spin')
         : 'none';
+      const heldItemCharges = (flags >> 16) & 15;
       const rawCarryCode = (flags >> 9) & 7;
       const carryKind: CarryKind =
         CARRY_LIST[rawCarryCode] ?? (isHeld ? 'fall' : 'none');
@@ -356,8 +370,6 @@ export function decodeSnapshot(
         up: { x: row[4], y: row[5], z: row[6] },
         speed: row[7],
         steer: row[8],
-        isDrifting: (flags & 1) !== 0,
-        driftLevel: rawDriftLevel === 2 ? 2 : rawDriftLevel === 1 ? 1 : 0,
         isGrounded: (flags & 2) !== 0,
         isHeld,
         carryKind,
@@ -371,6 +383,7 @@ export function decodeSnapshot(
         hp: row[12],
         maxHp: row[13],
         heldItem: itemCode > 0 ? (ITEM_LIST[itemCode - 1] ?? null) : null,
+        heldItemCharges,
         wear: row[15],
         progress: row[16],
         lateral: row[17],

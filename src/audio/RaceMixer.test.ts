@@ -22,8 +22,6 @@ function race(
       up: { x: 0, y: 1, z: 0 },
       speed: 0,
       steer: 0,
-      isDrifting: false,
-      driftLevel: 0,
       isGrounded: true,
       isHeld: false,
       carryKind: 'none',
@@ -33,6 +31,7 @@ function race(
       hp: 100,
       maxHp: 100,
       heldItem: null,
+      heldItemCharges: 0,
       isBoosting: false,
       isStunned: false,
       stunKind: 'none',
@@ -103,13 +102,6 @@ describe('RaceMixer', () => {
     );
     expect(level(turned, 'clatter').pan).toBeCloseTo(0);
     expect(level(turned, 'tramp').pan).toBeLessThan(-0.3);
-  });
-
-  it('squeals only in a drift', () => {
-    const straight = listen(race({ [PLAYER]: { speed: 20 } }));
-    const drift = listen(race({ [PLAYER]: { speed: 20, isDrifting: true } }));
-    expect(level(straight, 'skid').volume).toBe(0);
-    expect(level(drift, 'skid').volume).toBeGreaterThan(0.5);
   });
 
   it('knocks once for a hit into the wall, then scrapes along it', () => {

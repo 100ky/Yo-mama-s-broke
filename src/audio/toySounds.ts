@@ -233,36 +233,6 @@ const RECIPES = {
       }
     },
   },
-  /** Little rubber tyres stuttering over the road in a drift. */
-  skid: {
-    seconds: 0.8,
-    isLoop: true,
-    volume: 0.32,
-    draw: (sketch, seconds) => {
-      const count = 60;
-      for (let i = 0; i < count; i += 1) {
-        const at = ((i + sketch.prng.range(-0.2, 0.2)) * seconds) / count;
-        const hz = sketch.prng.range(1300, 1700);
-        sketch.hiss(at, hz, 3, sketch.prng.range(0.2, 0.35), 0.006);
-      }
-      for (const hz of [1240, 1530]) {
-        sketch.sing(
-          0,
-          seconds,
-          [1, 0.35, 0.2],
-          (part) =>
-            hz +
-            18 * Math.sin(2 * Math.PI * 3 * part) +
-            14 * Math.sin(2 * Math.PI * 7 * part + hz) +
-            20 * Math.sin(2 * Math.PI * 60 * part),
-          (part) =>
-            0.07 +
-            0.03 * Math.sin(2 * Math.PI * 5 * part + hz) +
-            0.03 * Math.sin(2 * Math.PI * 60 * part),
-        );
-      }
-    },
-  },
   /** Tin body dragged along the plastic guard rail. */
   scrape: {
     seconds: 0.7,
@@ -786,6 +756,40 @@ const RECIPES = {
         [1, 0.2],
         (part) => 720 * (1 + 0.14 * Math.sin(2 * Math.PI * 9 * part)),
         (part) => 0.22 * Math.min(1, part * 12, (1 - part) * 4),
+      );
+    },
+  },
+  /** Crisp pop when firing a peashooter or bursting a soap bubble. */
+  pop: {
+    seconds: 0.16,
+    volume: 0.45,
+    draw: (sketch) => {
+      sketch.sing(
+        0.004,
+        0.09,
+        [1, 0.25],
+        (part) => 360 * 2.8 ** (1 - part),
+        (part) => 0.6 * Math.min(1, part * 25, (1 - part) * 5),
+      );
+      sketch.hiss(0.008, 2800, 2.0, 0.09, 0.015, 0.004);
+    },
+  },
+  /** Comical squeaky rubber mallet bonk. */
+  hammer: {
+    seconds: 0.36,
+    volume: 0.56,
+    draw: (sketch) => {
+      strike(sketch, WOOD, 0.008, 190, 0.75);
+      sketch.sing(
+        0.02,
+        0.28,
+        [1, 0.3],
+        (part) =>
+          (part < 0.35
+            ? 640 + 620 * (part / 0.35)
+            : 1260 - 520 * (part - 0.35)) *
+          (1 + 0.08 * Math.sin(2 * Math.PI * 10 * part)),
+        (part) => 0.5 * Math.min(1, part * 20, (1 - part) * 5),
       );
     },
   },

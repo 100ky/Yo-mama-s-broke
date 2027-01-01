@@ -120,8 +120,6 @@ export interface LiveRacerStatus {
 
 export interface GameTelemetry {
   speedKmh: number;
-  isDrifting: boolean;
-  driftLevel?: 0 | 1 | 2;
   incomingThreat?: boolean;
   fps: number;
   /**
@@ -135,19 +133,19 @@ export interface GameTelemetry {
   place: number;
   isWrongWay: boolean;
   heldItem?: ItemKind | null;
+  heldItemCharges?: number;
   isBoosting?: boolean;
   damageMask?: number;
   hp?: number;
   maxHp?: number;
   wear?: number;
   p2SpeedKmh?: number;
-  p2IsDrifting?: boolean;
-  p2DriftLevel?: 0 | 1 | 2;
   p2IncomingThreat?: boolean;
   p2LapTimeMs?: number;
   p2Place?: number;
   p2IsWrongWay?: boolean;
   p2HeldItem?: ItemKind | null;
+  p2HeldItemCharges?: number;
   p2IsBoosting?: boolean;
   p2DamageMask?: number;
   p2Hp?: number;
@@ -180,8 +178,6 @@ export interface StartOnlineRaceInput {
 export interface GameStoreState {
   phase: GamePhase;
   speedKmh: number;
-  isDrifting: boolean;
-  driftLevel: 0 | 1 | 2;
   incomingThreat: boolean;
   fps: number;
   countdown: number;
@@ -189,19 +185,19 @@ export interface GameStoreState {
   place: number;
   isWrongWay: boolean;
   heldItem: ItemKind | null;
+  heldItemCharges: number;
   isBoosting: boolean;
   damageMask: number;
   hp: number;
   maxHp: number;
   wear: number;
   p2SpeedKmh: number;
-  p2IsDrifting: boolean;
-  p2DriftLevel: 0 | 1 | 2;
   p2IncomingThreat: boolean;
   p2LapTimeMs: number;
   p2Place: number;
   p2IsWrongWay: boolean;
   p2HeldItem: ItemKind | null;
+  p2HeldItemCharges: number;
   p2IsBoosting: boolean;
   p2DamageMask: number;
   p2Hp: number;
@@ -410,8 +406,6 @@ const initialClassicTrack =
 export const useGameStore = create<GameStoreState>((set, get) => ({
   phase: 'menu',
   speedKmh: 0,
-  isDrifting: false,
-  driftLevel: 0,
   incomingThreat: false,
   fps: 0,
   countdown: 0,
@@ -419,19 +413,19 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   place: TOYS.length,
   isWrongWay: false,
   heldItem: null,
+  heldItemCharges: 0,
   isBoosting: false,
   damageMask: 0,
   hp: buildFromUpgrades(save.upgrades ?? DEFAULT_UPGRADES).maxHp,
   maxHp: buildFromUpgrades(save.upgrades ?? DEFAULT_UPGRADES).maxHp,
   wear: 0,
   p2SpeedKmh: 0,
-  p2IsDrifting: false,
-  p2DriftLevel: 0,
   p2IncomingThreat: false,
   p2LapTimeMs: 0,
   p2Place: TOYS.length,
   p2IsWrongWay: false,
   p2HeldItem: null,
+  p2HeldItemCharges: 0,
   p2IsBoosting: false,
   p2DamageMask: 0,
   p2Hp: buildFromUpgrades(save.p2Upgrades ?? DEFAULT_UPGRADES).maxHp,
@@ -688,14 +682,13 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         racers: input.racers,
         raceId: state.raceId + 1,
         speedKmh: 0,
-        isDrifting: false,
-        driftLevel: 0,
         incomingThreat: false,
         countdown: Math.ceil(COUNTDOWN_TICKS * FIXED_DT),
         lapTimeMs: 0,
         place: input.racers.length,
         isWrongWay: false,
         heldItem: null,
+        heldItemCharges: 0,
         isBoosting: false,
         damageMask: 0,
         hp: localMaxHp,
@@ -725,10 +718,9 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         track: state.classicTrack,
         racers: buildRacers(state.playerCount, savedToy.kind, state.secondToy),
         speedKmh: 0,
-        isDrifting: false,
-        driftLevel: 0,
         incomingThreat: false,
         heldItem: null,
+        heldItemCharges: 0,
         isBoosting: false,
         damageMask: 0,
         hp: maxHp,
@@ -754,10 +746,9 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         track: state.classicTrack,
         racers: buildRacers(state.playerCount, savedToy.kind, state.secondToy),
         speedKmh: 0,
-        isDrifting: false,
-        driftLevel: 0,
         incomingThreat: false,
         heldItem: null,
+        heldItemCharges: 0,
         isBoosting: false,
         damageMask: 0,
         hp: maxHp,
@@ -828,27 +819,25 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
           p2TournamentBonus: 0,
         },
         speedKmh: 0,
-        isDrifting: false,
-        driftLevel: 0,
         incomingThreat: false,
         countdown: Math.ceil(COUNTDOWN_TICKS * FIXED_DT),
         lapTimeMs: 0,
         place: state.racers.length - (playerCount === 2 ? 1 : 0),
         isWrongWay: false,
         heldItem: null,
+        heldItemCharges: 0,
         isBoosting: false,
         damageMask: 0,
         hp: maxHp,
         maxHp,
         wear: 0,
         p2SpeedKmh: 0,
-        p2IsDrifting: false,
-        p2DriftLevel: 0,
         p2IncomingThreat: false,
         p2LapTimeMs: 0,
         p2Place: state.racers.length,
         p2IsWrongWay: false,
         p2HeldItem: null,
+        p2HeldItemCharges: 0,
         p2IsBoosting: false,
         p2DamageMask: 0,
         p2Hp: p2MaxHp,
@@ -942,27 +931,25 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
           p2CupBonus: 0,
         },
         speedKmh: 0,
-        isDrifting: false,
-        driftLevel: 0,
         incomingThreat: false,
         countdown: Math.ceil(COUNTDOWN_TICKS * FIXED_DT),
         lapTimeMs: 0,
         place: state.racers.length - (state.playerCount === 2 ? 1 : 0),
         isWrongWay: false,
         heldItem: null,
+        heldItemCharges: 0,
         isBoosting: false,
         damageMask: 0,
         hp: maxHp,
         maxHp,
         wear: 0,
         p2SpeedKmh: 0,
-        p2IsDrifting: false,
-        p2DriftLevel: 0,
         p2IncomingThreat: false,
         p2LapTimeMs: 0,
         p2Place: state.racers.length,
         p2IsWrongWay: false,
         p2HeldItem: null,
+        p2HeldItemCharges: 0,
         p2IsBoosting: false,
         p2DamageMask: 0,
         p2Hp: p2MaxHp,
@@ -1020,23 +1007,23 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
             tournamentOrder: state.racers.map(({ id }) => id),
           },
           speedKmh: 0,
-          isDrifting: false,
           countdown: Math.ceil(COUNTDOWN_TICKS * FIXED_DT),
           lapTimeMs: 0,
           place: state.racers.length - (state.playerCount === 2 ? 1 : 0),
           isWrongWay: false,
           heldItem: null,
+          heldItemCharges: 0,
           isBoosting: false,
           damageMask: 0,
           hp: maxHp,
           maxHp,
           wear: 0,
           p2SpeedKmh: 0,
-          p2IsDrifting: false,
           p2LapTimeMs: 0,
           p2Place: state.racers.length,
           p2IsWrongWay: false,
           p2HeldItem: null,
+          p2HeldItemCharges: 0,
           p2IsBoosting: false,
           p2DamageMask: 0,
           p2Hp: p2MaxHp,
@@ -1079,23 +1066,23 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
             p2CupBonus: 0,
           },
           speedKmh: 0,
-          isDrifting: false,
           countdown: Math.ceil(COUNTDOWN_TICKS * FIXED_DT),
           lapTimeMs: 0,
           place: state.racers.length - (state.playerCount === 2 ? 1 : 0),
           isWrongWay: false,
           heldItem: null,
+          heldItemCharges: 0,
           isBoosting: false,
           damageMask: 0,
           hp: maxHp,
           maxHp,
           wear: 0,
           p2SpeedKmh: 0,
-          p2IsDrifting: false,
           p2LapTimeMs: 0,
           p2Place: state.racers.length,
           p2IsWrongWay: false,
           p2HeldItem: null,
+          p2HeldItemCharges: 0,
           p2IsBoosting: false,
           p2DamageMask: 0,
           p2Hp: p2MaxHp,
@@ -1120,27 +1107,25 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         makeWay: null,
         cup: null,
         speedKmh: 0,
-        isDrifting: false,
-        driftLevel: 0,
         incomingThreat: false,
         countdown: Math.ceil(COUNTDOWN_TICKS * FIXED_DT),
         lapTimeMs: 0,
         place: state.racers.length - (state.playerCount === 2 ? 1 : 0),
         isWrongWay: false,
         heldItem: null,
+        heldItemCharges: 0,
         isBoosting: false,
         damageMask: 0,
         hp: maxHp,
         maxHp,
         wear: 0,
         p2SpeedKmh: 0,
-        p2IsDrifting: false,
-        p2DriftLevel: 0,
         p2IncomingThreat: false,
         p2LapTimeMs: 0,
         p2Place: state.racers.length,
         p2IsWrongWay: false,
         p2HeldItem: null,
+        p2HeldItemCharges: 0,
         p2IsBoosting: false,
         p2DamageMask: 0,
         p2Hp: p2MaxHp,
@@ -1501,22 +1486,20 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
             : state.racers,
         track: state.classicTrack,
         speedKmh: 0,
-        isDrifting: false,
-        driftLevel: 0,
         incomingThreat: false,
         heldItem: null,
+        heldItemCharges: 0,
         isBoosting: false,
         damageMask: 0,
         hp: maxHp,
         maxHp,
         wear: 0,
         p2SpeedKmh: 0,
-        p2IsDrifting: false,
-        p2DriftLevel: 0,
         p2IncomingThreat: false,
         p2LapTimeMs: 0,
         p2IsWrongWay: false,
         p2HeldItem: null,
+        p2HeldItemCharges: 0,
         p2IsBoosting: false,
         p2DamageMask: 0,
         p2Hp: p2MaxHp,

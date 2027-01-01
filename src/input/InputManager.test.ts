@@ -39,7 +39,6 @@ describe('readGamepadSlice', () => {
         axes: [0.59],
         buttons: {
           7: { value: 0.8 }, // RT gas
-          5: { pressed: true }, // RB drift
           4: { pressed: true }, // LB item
           8: { pressed: true }, // Back/Select reset
         },
@@ -47,7 +46,6 @@ describe('readGamepadSlice', () => {
     );
     expect(analog?.steer).toBeCloseTo(0.5, 2);
     expect(analog?.throttle).toBeCloseTo(0.8, 2);
-    expect(analog?.drift).toBe(true);
     expect(analog?.useItem).toBe(true);
     expect(analog?.reset).toBe(true);
 
@@ -101,13 +99,13 @@ describe('InputManager', () => {
       }),
       makePad({
         axes: [1],
-        buttons: { 6: { value: 1 }, 2: { pressed: true } }, // LT brake + X drift
+        buttons: { 6: { value: 1 } }, // LT brake
       }),
     ];
     const input = new InputManager();
     const [p1, p2] = input.sampleCommands(10, 2);
-    expect(p1).toMatchObject({ throttle: 1, steer: -1, drift: false });
-    expect(p2).toMatchObject({ throttle: -1, steer: 1, drift: true });
+    expect(p1).toMatchObject({ throttle: 1, steer: -1 });
+    expect(p2).toMatchObject({ throttle: -1, steer: 1 });
     input.dispose();
   });
 

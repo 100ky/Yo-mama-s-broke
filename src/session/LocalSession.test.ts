@@ -19,7 +19,6 @@ const BLIND_DRIVER: InputCommand = {
   tick: 0,
   throttle: 1,
   steer: 0.2,
-  drift: false,
   useItem: false,
 };
 
@@ -131,7 +130,7 @@ describe('LocalSession', () => {
       while (latest.cars[4].lapTimesMs.length === 0) {
         latest = session.step([
           { ...BLIND_DRIVER, ...p1Bot.drive(latest) },
-          { tick: 0, throttle: 0, steer: 0, drift: false, useItem: false },
+          { tick: 0, throttle: 0, steer: 0, useItem: false },
         ]);
       }
 
@@ -139,8 +138,8 @@ describe('LocalSession', () => {
       const p2Progress = latest.cars[5].progress;
       for (let i = 0; i < 300; i += 1) {
         latest = session.step([
-          { tick: 0, throttle: 0, steer: 0, drift: false, useItem: false },
-          { tick: 0, throttle: 0, steer: 0, drift: false, useItem: false },
+          { tick: 0, throttle: 0, steer: 0, useItem: false },
+          { tick: 0, throttle: 0, steer: 0, useItem: false },
         ]);
       }
       // Finished P1 keeps racing via CO_DRIVER, while P2 stays parked (may get lightly bumped)

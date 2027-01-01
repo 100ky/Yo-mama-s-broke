@@ -20,6 +20,7 @@ interface TouchControlsProps {
 export function TouchControls({ inputManager }: TouchControlsProps) {
   const phase = useGameStore((s) => s.phase);
   const heldItem = useGameStore((s) => s.heldItem);
+  const heldItemCharges = useGameStore((s) => s.heldItemCharges);
   const isWrongWay = useGameStore((s) => s.isWrongWay);
   const autoGas = useGameStore((s) => s.autoGas);
   const touchSteerMode = useGameStore((s) => s.touchSteerMode);
@@ -214,17 +215,10 @@ export function TouchControls({ inputManager }: TouchControlsProps) {
           <div className="pointer-events-auto flex flex-col items-start gap-2.5">
             <button
               type="button"
-              className="flex h-13 w-20 touch-none items-center justify-center rounded-2xl border border-rose-400/50 bg-slate-900/80 text-xs font-bold text-rose-100 select-none active:bg-rose-500/85"
+              className="flex h-16 w-24 touch-none items-center justify-center rounded-2xl border border-rose-400/50 bg-slate-900/80 text-sm font-bold text-rose-100 select-none active:bg-rose-500/85"
               {...bindAction('brake')}
             >
               BRZDA
-            </button>
-            <button
-              type="button"
-              className="flex h-16 w-24 touch-none items-center justify-center rounded-2xl border border-amber-400/60 bg-slate-900/85 text-sm font-black text-amber-100 select-none active:bg-amber-500/90 active:text-slate-950"
-              {...bindAction('drift')}
-            >
-              DRIFT
             </button>
           </div>
 
@@ -267,7 +261,11 @@ export function TouchControls({ inputManager }: TouchControlsProps) {
               className={`flex h-13 w-24 touch-none items-center justify-center rounded-2xl border text-xs font-bold select-none ${itemButtonClass}`}
               {...bindAction('item')}
             >
-              {isShield ? 'ZAHODIT' : 'ZBRAŇ'}
+              {isShield
+                ? 'ZAHODIT'
+                : heldItemCharges > 1
+                  ? `ZBRAŇ ×${heldItemCharges}`
+                  : 'ZBRAŇ'}
             </button>
             <button
               type="button"
@@ -321,22 +319,17 @@ export function TouchControls({ inputManager }: TouchControlsProps) {
           </div>
 
           <div className="pointer-events-auto flex flex-col items-end gap-2.5">
-            <div className="flex gap-2.5">
-              <button
-                type="button"
-                className={`flex h-13 w-18 touch-none items-center justify-center rounded-2xl border text-[11px] font-bold select-none ${itemButtonClass}`}
-                {...bindAction('item')}
-              >
-                {isShield ? 'ZAHODIT' : 'ZBRAŇ'}
-              </button>
-              <button
-                type="button"
-                className="flex h-13 w-18 touch-none items-center justify-center rounded-2xl border border-amber-400/60 bg-slate-900/85 text-xs font-black text-amber-100 select-none active:bg-amber-500/90 active:text-slate-950"
-                {...bindAction('drift')}
-              >
-                DRIFT
-              </button>
-            </div>
+            <button
+              type="button"
+              className={`flex h-13 w-22 touch-none items-center justify-center rounded-2xl border text-[11px] font-bold select-none ${itemButtonClass}`}
+              {...bindAction('item')}
+            >
+              {isShield
+                ? 'ZAHODIT'
+                : heldItemCharges > 1
+                  ? `ZBRAŇ ×${heldItemCharges}`
+                  : 'ZBRAŇ'}
+            </button>
             <div className="flex gap-2.5">
               <button
                 type="button"

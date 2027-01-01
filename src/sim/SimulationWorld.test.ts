@@ -35,8 +35,8 @@ import {
 const track = createTrack(LIVING_ROOM_TRACK);
 /** One lap for the autopilot, which does not look out for obstacles. */
 const sprint = createTrack({ ...LIVING_ROOM_TRACK, laps: 1, obstacles: [] });
-const FULL_THROTTLE = { throttle: 1, steer: 0, drift: false };
-const IDLE = { throttle: 0, steer: 0, drift: false };
+const FULL_THROTTLE = { throttle: 1, steer: 0 };
+const IDLE = { throttle: 0, steer: 0 };
 
 async function withWorld(
   run: (world: SimulationWorld) => void,
@@ -69,7 +69,7 @@ function jarAt({ x, z }: { x: number; z: number }): TrackObstaclePlacement {
   return { ...place, ...size, kind: 'pickle-jar' };
 }
 
-/** Flat-out driver that aims at a point ahead and drifts through sharp bends. */
+/** Flat-out driver that aims at a point ahead along the track. */
 function autopilot(car: CarSnapshot, lane = 0, { samples, spacing } = track) {
   const { x, z } = car.position;
   const segment = Math.floor(car.progress / spacing) + samples.length;
@@ -77,7 +77,7 @@ function autopilot(car: CarSnapshot, lane = 0, { samples, spacing } = track) {
   const target = offsetFromCentre(ahead, lane);
   const turn = Math.atan2(x - target.x, z - target.z) - car.yaw;
   const error = Math.atan2(Math.sin(turn), Math.cos(turn));
-  return { throttle: 1, steer: -error * 3, drift: Math.abs(error) > 0.35 };
+  return { throttle: 1, steer: -error * 3 };
 }
 
 describe('createPrng', () => {
@@ -173,7 +173,7 @@ describe('slippers on the road', () => {
         for (let i = 0; i < 60 * 25; i += 1) {
           if (latest.cars[0].impact > 8) hits += 1;
           const throttle = i % 180 < 105 ? 1 : -1;
-          latest = world.step([{ throttle, steer: 0, drift: false }]);
+          latest = world.step([{ throttle, steer: 0 }]);
           const [{ lateral, halfWidth }] = latest.movables;
           const outer = Math.abs(lateral) + halfWidth;
           expect(outer).toBeLessThan(track.roadHalfWidth + 0.01);
@@ -332,7 +332,7 @@ describe('SimulationWorld', () => {
       const initial = skipCountdown(world);
       let latest = initial;
       for (let i = 0; i < 45; i += 1) {
-        latest = world.step([{ throttle: 1, steer: 1, drift: false }]);
+        latest = world.step([{ throttle: 1, steer: 1 }]);
       }
       expect(latest.cars[0].yaw).toBeLessThan(initial.cars[0].yaw - 0.3);
     });
@@ -377,7 +377,6 @@ describe('SimulationWorld', () => {
               const wild = {
                 throttle: prng.next() < 0.85 ? 1 : -1,
                 steer: Math.round(prng.range(-1.49, 1.49)),
-                drift: prng.next() < 0.4,
               };
               for (let tick = 0; tick < 20; tick += 1) {
                 const input = isWild ? wild : autopilot(car, 0, onTrack);
@@ -502,7 +501,7 @@ describe('SimulationWorld', () => {
         const finalInput =
           maxBroken === 0
             ? car.speed >= 14 && i % 75 < 24
-              ? { throttle: 1, steer: 0.65, drift: false }
+              ? { throttle: 1, steer: 0.65 }
               : autopilot(car, 3.4)
             : autopilot(car, 0);
         snap = world.step([finalInput]);
@@ -520,7 +519,7 @@ describe('SimulationWorld', () => {
     }
   });
 
-  it('collects at most one item box when straddling two boxes or already holding an item', async () => {
+  it('collects at most one item box per row, overwrites non-shield items with a different item, and preserves shield', async () => {
     const brokeBuild = buildFromUpgrades(DEFAULT_UPGRADES);
     const world = await SimulationWorld.create(track, ['solo'], 4, [
       brokeBuild,
@@ -539,17 +538,39 @@ describe('SimulationWorld', () => {
       ).length;
       expect(inactiveAfterFirst).toBe(1);
 
-      let maxInactive = inactiveAfterFirst;
+      // Force shield to verify it is NOT overwritten by subsequent boxes
+      const internal = world as unknown as {
+        cars: {
+          heldItem: string | null;
+          heldItemCharges: number;
+          boxPickupCooldownTicks: number;
+        }[];
+      };
+      internal.cars[0].heldItem = 'shield';
+      internal.cars[0].heldItemCharges = 1;
+      internal.cars[0].boxPickupCooldownTicks = 0;
+      for (let i = 0; i < 60 * 10; i += 1) {
+        snap = world.step([autopilot(car, 0)]);
+        [car] = snap.cars;
+      }
+      expect(car.heldItem).toBe('shield');
+
+      // Force bomb and verify driving into the next box replaces it with something different
+      internal.cars[0].heldItem = 'bomb';
+      internal.cars[0].heldItemCharges = 1;
+      internal.cars[0].boxPickupCooldownTicks = 0;
+      let replaced = false;
       for (let i = 0; i < 60 * 18; i += 1) {
         snap = world.step([autopilot(car, 0)]);
         [car] = snap.cars;
-        const inactive = snap.pickups.filter(
-          (p) => p.kind === 'item-box' && !p.active,
-        ).length;
-        maxInactive = Math.max(maxInactive, inactive);
+        if (car.heldItem !== 'bomb') {
+          replaced = true;
+          break;
+        }
       }
-      expect(maxInactive).toBeLessThanOrEqual(1);
-      expect(car.heldItem).toBe(firstItem);
+      expect(firstItem).not.toBeNull();
+      expect(replaced).toBe(true);
+      expect(car.heldItem).not.toBe('bomb');
     } finally {
       world.dispose();
     }
@@ -610,8 +631,8 @@ describe('SimulationWorld', () => {
 
       // Fire homing marble
       let after = world.step([
-        { throttle: 0, steer: 0, drift: false, useItem: true },
-        { throttle: 0, steer: 0, drift: false, useItem: false },
+        { throttle: 0, steer: 0, useItem: true },
+        { throttle: 0, steer: 0, useItem: false },
       ]);
       expect(after.hazards).toHaveLength(1);
       expect(after.hazards[0].kind).toBe('homing-marble');
@@ -621,8 +642,8 @@ describe('SimulationWorld', () => {
       const startLateral = internal.hazards[0].lateral;
       for (let i = 0; i < 40; i += 1) {
         after = world.step([
-          { throttle: 0, steer: 0, drift: false },
-          { throttle: 0, steer: 0, drift: false },
+          { throttle: 0, steer: 0 },
+          { throttle: 0, steer: 0 },
         ]);
       }
       expect(internal.hazards[0].lateral).not.toBeCloseTo(startLateral, 2);
@@ -631,8 +652,8 @@ describe('SimulationWorld', () => {
       internal.cars[1].body.setTranslation({ x: 500, y: 50, z: 500 }, true);
       for (let i = 0; i < 360; i += 1) {
         after = world.step([
-          { throttle: 0, steer: 0, drift: false },
-          { throttle: 0, steer: 0, drift: false },
+          { throttle: 0, steer: 0 },
+          { throttle: 0, steer: 0 },
         ]);
       }
       expect(after.hazards.some((h) => h.kind === 'homing-marble')).toBe(true);
@@ -699,8 +720,8 @@ describe('SimulationWorld', () => {
         safeTicks: 0,
       });
       let snap = world.step([
-        { throttle: 0, steer: 0, drift: false },
-        { throttle: 0, steer: 0, drift: false },
+        { throttle: 0, steer: 0 },
+        { throttle: 0, steer: 0 },
       ]);
       expect(snap.hazards).toHaveLength(0);
       expect(snap.cars[0].heldItem).toBeNull();
@@ -722,8 +743,8 @@ describe('SimulationWorld', () => {
         safeTicks: 0,
       });
       snap = world.step([
-        { throttle: 0, steer: 0, drift: false },
-        { throttle: 0, steer: 0, drift: false },
+        { throttle: 0, steer: 0 },
+        { throttle: 0, steer: 0 },
       ]);
       expect(snap.hazards).toHaveLength(0);
       expect(snap.cars[0].isStunned).toBe(true);
@@ -734,8 +755,8 @@ describe('SimulationWorld', () => {
       defender.stunTicks = 0;
       defender.heldItem = 'shield';
       snap = world.step([
-        { throttle: 1, steer: 0, drift: false, useItem: true },
-        { throttle: 0, steer: 0, drift: false, useItem: false },
+        { throttle: 1, steer: 0, useItem: true },
+        { throttle: 0, steer: 0, useItem: false },
       ]);
       expect(snap.cars[0].heldItem).toBeNull();
       expect(snap.hazards).toHaveLength(0);
@@ -789,10 +810,10 @@ describe('SimulationWorld', () => {
       bomber.heldItem = 'bomb';
 
       let snap = world.step([
-        { throttle: 0, steer: 0, drift: false, useItem: true },
-        { throttle: 0, steer: 0, drift: false },
-        { throttle: 0, steer: 0, drift: false },
-        { throttle: 0, steer: 0, drift: false },
+        { throttle: 0, steer: 0, useItem: true },
+        { throttle: 0, steer: 0 },
+        { throttle: 0, steer: 0 },
+        { throttle: 0, steer: 0 },
       ]);
       expect(snap.cars[0].heldItem).toBeNull();
       expect(snap.hazards.some((h) => h.kind === 'bomb-blast')).toBe(true);
@@ -818,10 +839,10 @@ describe('SimulationWorld', () => {
       // Shockwave ring expires automatically
       for (let i = 0; i < 30; i += 1) {
         snap = world.step([
-          { throttle: 0, steer: 0, drift: false },
-          { throttle: 0, steer: 0, drift: false },
-          { throttle: 0, steer: 0, drift: false },
-          { throttle: 0, steer: 0, drift: false },
+          { throttle: 0, steer: 0 },
+          { throttle: 0, steer: 0 },
+          { throttle: 0, steer: 0 },
+          { throttle: 0, steer: 0 },
         ]);
       }
       expect(snap.hazards.some((h) => h.kind === 'bomb-blast')).toBe(false);
@@ -837,8 +858,8 @@ describe('SimulationWorld', () => {
       while (snap.race.countdownTicks > 0) {
         const timedThrottle = snap.race.countdownTicks <= 30 ? 1 : 0;
         snap = world.step([
-          { throttle: timedThrottle, steer: 0, drift: false },
-          { throttle: 1, steer: 0, drift: false },
+          { throttle: timedThrottle, steer: 0 },
+          { throttle: 1, steer: 0 },
         ]);
       }
       snap = world.step([FULL_THROTTLE, FULL_THROTTLE]);
@@ -898,9 +919,7 @@ describe('SimulationWorld', () => {
       let hitSpeed = Number.POSITIVE_INFINITY;
       let sawHit = false;
       for (let i = 0; i < 60; i += 1) {
-        const [car] = world.step([
-          { throttle: 1, steer: 0.45, drift: false },
-        ]).cars;
+        const [car] = world.step([{ throttle: 1, steer: 0.45 }]).cars;
         if (!sawHit && car.impact >= 2.5) {
           sawHit = true;
           hitSpeed = car.speed;
@@ -924,7 +943,7 @@ describe('SimulationWorld', () => {
       const hpBefore = car.hp;
       let maxImpact = 0;
       for (let i = 0; i < 45; i += 1) {
-        [car] = world.step([{ throttle: 1, steer: 0.7, drift: false }]).cars;
+        [car] = world.step([{ throttle: 1, steer: 0.7 }]).cars;
         maxImpact = Math.max(maxImpact, car.impact);
       }
       expect(maxImpact).toBeGreaterThan(brokeBuild.impactWearThreshold);
@@ -955,7 +974,7 @@ describe('SimulationWorld', () => {
         const prevHeld = car.isHeld;
         const input =
           car.speed >= 13 && i % 70 < 22
-            ? { throttle: 1, steer: 0.65, drift: false }
+            ? { throttle: 1, steer: 0.65 }
             : autopilot(car, 3.4, longTrack);
         [car] = world.step([input]).cars;
         minHp = Math.min(minHp, car.hp);
@@ -1009,8 +1028,8 @@ describe('combat rework, repair rescue, and quick nudge', () => {
       (internal.cars[1] as unknown as { heldItem: string | null }).heldItem =
         'bomb';
       let snap = world.step([
-        { throttle: 0, steer: 0, drift: false },
-        { throttle: 0, steer: 0, drift: false, useItem: true },
+        { throttle: 0, steer: 0 },
+        { throttle: 0, steer: 0, useItem: true },
       ]);
       expect(snap.cars[0].carryKind).toBe('repair');
       expect(snap.cars[0].isStunned).toBe(false);
@@ -1232,7 +1251,7 @@ describe('combat rework, repair rescue, and quick nudge', () => {
       bomber.heldItem = 'bomb';
 
       const snap = world.step([
-        { throttle: 0, steer: 0, drift: false, useItem: true },
+        { throttle: 0, steer: 0, useItem: true },
         IDLE,
         IDLE,
       ]);
@@ -1257,7 +1276,7 @@ describe('combat rework, repair rescue, and quick nudge', () => {
       // Normal reversing while facing forward must NOT trigger nudge
       let snap = world.getSnapshot();
       for (let i = 0; i < 110; i += 1) {
-        snap = world.step([{ throttle: -1, steer: 0, drift: false }]);
+        snap = world.step([{ throttle: -1, steer: 0 }]);
         expect(snap.cars[0].carryKind).toBe('none');
       }
 
@@ -1285,6 +1304,238 @@ describe('combat rework, repair rescue, and quick nudge', () => {
       snap = world.step([{ ...IDLE, reset: true }]);
       expect(snap.cars[0].carryKind).toBe('none');
     });
+  });
+
+  it('repairs fully and grants blinking invulnerability without boosting when using magnet-wrench', async () => {
+    const build = buildFromUpgrades(DEFAULT_UPGRADES);
+    const world = await SimulationWorld.create(track, ['fixer', 'dropper'], 9, [
+      build,
+      build,
+    ]);
+    try {
+      skipCountdown(world);
+      const internal = world as unknown as {
+        cars: {
+          hp: number;
+          damageMask: number;
+          heldItem: string | null;
+          laps: { position: { distance: number; lateral: number } };
+          body: { translation: () => { x: number; y: number; z: number } };
+        }[];
+        hazards: {
+          id: number;
+          kind: string;
+          ownerIndex: number;
+          distance: number;
+          lateral: number;
+          position: { x: number; y: number; z: number };
+          yaw: number;
+          lifeTicks: number;
+          safeTicks: number;
+        }[];
+      };
+      const fixer = internal.cars[0];
+      fixer.hp = 20;
+      fixer.damageMask = 0b0011;
+      fixer.heldItem = 'magnet-wrench';
+
+      let snap = world.step([{ throttle: 1, steer: 0, useItem: true }, IDLE]);
+      expect(snap.cars[0].heldItem).toBeNull();
+      expect(snap.cars[0].hp).toBe(build.maxHp);
+      expect(snap.cars[0].damageMask).toBe(0);
+      expect(snap.cars[0].isInvulnerable).toBe(true);
+      expect(snap.cars[0].isBoosting).toBe(false);
+
+      // A hazard hit during wrench invulnerability deals no damage and no stun
+      const pos = fixer.body.translation();
+      internal.hazards.push({
+        id: 901,
+        kind: 'homing-marble',
+        ownerIndex: 1,
+        distance: fixer.laps.position.distance,
+        lateral: fixer.laps.position.lateral,
+        position: { x: pos.x, y: pos.y, z: pos.z },
+        yaw: 0,
+        lifeTicks: 120,
+        safeTicks: 0,
+      });
+      snap = world.step([IDLE, IDLE]);
+      expect(snap.cars[0].hp).toBe(build.maxHp);
+      expect(snap.cars[0].isStunned).toBe(false);
+    } finally {
+      world.dispose();
+    }
+  });
+});
+
+describe('new toy weapons and persistent traps', () => {
+  it('fires peashooter burst while held, damages and briefly slows rivals without spinning', async () => {
+    const build = buildFromUpgrades(DEFAULT_UPGRADES);
+    const world = await SimulationWorld.create(
+      track,
+      ['shooter', 'target'],
+      21,
+      [build, build],
+    );
+    try {
+      skipCountdown(world);
+      const internal = world as unknown as {
+        cars: {
+          heldItem: string | null;
+          heldItemCharges: number;
+          body: {
+            translation: () => { x: number; y: number; z: number };
+            setTranslation: (
+              v: { x: number; y: number; z: number },
+              w: boolean,
+            ) => void;
+          };
+        }[];
+      };
+      const base = internal.cars[0].body.translation();
+      internal.cars[1].body.setTranslation(
+        { x: base.x - 10, y: base.y, z: base.z },
+        true,
+      );
+      internal.cars[0].heldItem = 'peashooter';
+      internal.cars[0].heldItemCharges = 7;
+
+      const beforeYaw = world.getSnapshot().cars[1].yaw;
+      let snap = world.getSnapshot();
+      for (let i = 0; i < 30; i += 1) {
+        snap = world.step([{ throttle: 0, steer: 0, useItem: true }, IDLE]);
+      }
+      expect(snap.cars[0].heldItemCharges).toBeLessThan(7);
+      expect(snap.cars[1].hp).toBeLessThan(build.maxHp);
+      expect(Math.abs(snap.cars[1].yaw - beforeYaw)).toBeLessThan(0.05);
+    } finally {
+      world.dispose();
+    }
+  });
+
+  it('hammer squashes nearest rival in range and preserves charges when nobody is nearby', async () => {
+    const build = buildFromUpgrades(DEFAULT_UPGRADES);
+    const world = await SimulationWorld.create(track, ['bonker', 'near'], 22, [
+      build,
+      build,
+    ]);
+    try {
+      skipCountdown(world);
+      const internal = world as unknown as {
+        cars: {
+          heldItem: string | null;
+          heldItemCharges: number;
+          laps: LapTracker;
+          body: {
+            translation: () => { x: number; y: number; z: number };
+            setTranslation: (
+              v: { x: number; y: number; z: number },
+              w: boolean,
+            ) => void;
+          };
+        }[];
+      };
+      const base = internal.cars[0].body.translation();
+      internal.cars[0].heldItem = 'hammer';
+      internal.cars[0].heldItemCharges = 3;
+
+      // Far away along the start straight: hammer does NOT waste a charge
+      const farSample = track.samples[Math.floor(40 / track.spacing)];
+      internal.cars[1].body.setTranslation(
+        { x: farSample.x, y: farSample.y + 0.72, z: farSample.z },
+        true,
+      );
+      internal.cars[1].laps = new LapTracker(track, farSample.x, farSample.z);
+      let snap = world.step([{ throttle: 0, steer: 0, useItem: true }, IDLE]);
+      expect(snap.cars[0].heldItemCharges).toBe(3);
+
+      // In range: hammer consumes 1 charge and squashes the rival
+      internal.cars[1].body.setTranslation(
+        { x: base.x - 7, y: base.y, z: base.z },
+        true,
+      );
+      internal.cars[1].laps = new LapTracker(track, base.x - 7, base.z);
+      snap = world.step([{ throttle: 0, steer: 0, useItem: false }, IDLE]);
+      snap = world.step([{ throttle: 0, steer: 0, useItem: true }, IDLE]);
+      expect(snap.cars[0].heldItemCharges).toBe(2);
+      expect(snap.cars[1].stunKind).toBe('squash');
+      expect(snap.hazards.some((h) => h.kind === 'hammer-hit')).toBe(true);
+    } finally {
+      world.dispose();
+    }
+  });
+
+  it('spawns bouncing spinning-top, bubble-blower trio, and persistent lego/glue traps', async () => {
+    const build = buildFromUpgrades(DEFAULT_UPGRADES);
+    const world = await SimulationWorld.create(track, ['a', 'b'], 23, [
+      build,
+      build,
+    ]);
+    try {
+      skipCountdown(world);
+      const internal = world as unknown as {
+        cars: {
+          heldItem: string | null;
+          heldItemCharges: number;
+          body: {
+            setTranslation: (
+              v: { x: number; y: number; z: number },
+              w: boolean,
+            ) => void;
+          };
+        }[];
+      };
+      // Park rival well ahead so it never eats freshly dropped traps behind car 0
+      const parked = track.samples[Math.floor(45 / track.spacing)];
+      internal.cars[1].body.setTranslation(
+        { x: parked.x, y: parked.y + 0.72, z: parked.z },
+        true,
+      );
+
+      // Spinning top bounces and travels along the track
+      internal.cars[0].heldItem = 'spinning-top';
+      internal.cars[0].heldItemCharges = 1;
+      let snap = world.step([{ throttle: 0, steer: 1, useItem: true }, IDLE]);
+      const topBefore = snap.hazards.find((h) => h.kind === 'spinning-top');
+      expect(topBefore).toBeDefined();
+      for (let i = 0; i < 40; i += 1) {
+        snap = world.step([IDLE, IDLE]);
+      }
+      const topAfter = snap.hazards.find((h) => h.kind === 'spinning-top');
+      expect(topAfter).toBeDefined();
+      expect(topAfter?.position.x).not.toBeCloseTo(
+        topBefore?.position.x ?? 0,
+        1,
+      );
+
+      // Bubble blower spawns 3 bubbles
+      internal.cars[0].heldItem = 'bubble-blower';
+      internal.cars[0].heldItemCharges = 1;
+      snap = world.step([{ throttle: 0, steer: 0, useItem: true }, IDLE]);
+      expect(snap.hazards.filter((h) => h.kind === 'bubble')).toHaveLength(3);
+
+      // Release trigger between single-use items
+      world.step([IDLE, IDLE]);
+
+      // Persistent lego and glue survive far longer than the old 1200-tick lifetime
+      internal.cars[0].heldItem = 'lego';
+      internal.cars[0].heldItemCharges = 1;
+      world.step([{ throttle: 0, steer: 0, useItem: true }, IDLE]);
+      world.step([IDLE, IDLE]);
+      internal.cars[0].heldItem = 'glue';
+      internal.cars[0].heldItemCharges = 1;
+      snap = world.step([{ throttle: 0, steer: 0, useItem: true }, IDLE]);
+      expect(snap.hazards.some((h) => h.kind === 'lego')).toBe(true);
+      expect(snap.hazards.some((h) => h.kind === 'glue')).toBe(true);
+
+      for (let i = 0; i < 1300; i += 1) {
+        snap = world.step([IDLE, IDLE]);
+      }
+      expect(snap.hazards.some((h) => h.kind === 'lego')).toBe(true);
+      expect(snap.hazards.some((h) => h.kind === 'glue')).toBe(true);
+    } finally {
+      world.dispose();
+    }
   });
 });
 
@@ -1387,9 +1638,7 @@ describe.each([SNACK_TRACK, AQUARIUM_TRACK])(
               car.progress > edge * spacing - 6 &&
               car.progress < edge * spacing + 2;
             const input =
-              !flewOutside && isAtLip
-                ? { throttle: 1, steer: 1, drift: false }
-                : approach;
+              !flewOutside && isAtLip ? { throttle: 1, steer: 1 } : approach;
             [car] = world.step([input]).cars;
             if (
               !car.isGrounded &&
@@ -1645,91 +1894,6 @@ describe('SimulationWorld with more cars', () => {
       },
       ['quick', 'slow'],
       sprint,
-    );
-  });
-});
-
-describe('drift mini-turbo', () => {
-  const flatArena = {
-    ...createTrack({
-      id: 'drift-test',
-      name: 'Drift Test',
-      note: 'Wide flat oval for drift tests',
-      laps: 1,
-      roadHalfWidth: 40,
-      corners: [
-        { x: 0, z: 0, radius: 50 },
-        { x: 400, z: 0, radius: 50 },
-        { x: 400, z: 400, radius: 50 },
-        { x: 0, z: 400, radius: 50 },
-      ],
-    }),
-    boostPads: [],
-  };
-
-  it('charges driftLevel to 1 and 2 while steering and grants a boost on release', async () => {
-    await withWorld(
-      (world) => {
-        skipCountdown(world);
-        for (let i = 0; i < 60; i += 1) {
-          world.step([FULL_THROTTLE]);
-        }
-
-        let sawMini = false;
-        let sawSuper = false;
-        for (let i = 0; i < 110; i += 1) {
-          const [car] = world.step([
-            { throttle: 1, steer: i % 20 < 10 ? 0.35 : -0.35, drift: true },
-          ]).cars;
-          if (car.driftLevel === 1) sawMini = true;
-          if (car.driftLevel === 2) sawSuper = true;
-        }
-        expect(sawMini).toBe(true);
-        expect(sawSuper).toBe(true);
-
-        const [released] = world.step([FULL_THROTTLE]).cars;
-        expect(released.driftLevel).toBe(0);
-        expect(released.isBoosting).toBe(true);
-      },
-      ['drifter'],
-      flatArena,
-    );
-  });
-
-  it('does not charge on straight-line drift and cancels charge on braking', async () => {
-    await withWorld(
-      (world) => {
-        skipCountdown(world);
-        for (let i = 0; i < 60; i += 1) {
-          world.step([FULL_THROTTLE]);
-        }
-
-        let beforeRelease: CarSnapshot | undefined;
-        for (let i = 0; i < 80; i += 1) {
-          const [car] = world.step([
-            { throttle: 1, steer: 0, drift: true },
-          ]).cars;
-          expect(car.driftLevel).toBe(0);
-          beforeRelease = car;
-        }
-        const [straightReleased] = world.step([FULL_THROTTLE]).cars;
-        expect(beforeRelease?.isBoosting).toBe(false);
-        expect(straightReleased.isBoosting).toBe(false);
-
-        for (let i = 0; i < 60; i += 1) {
-          world.step([
-            { throttle: 1, steer: i % 20 < 10 ? 0.35 : -0.35, drift: true },
-          ]);
-        }
-        const [braked] = world.step([
-          { throttle: -1, steer: 0.35, drift: true },
-        ]).cars;
-        expect(braked.driftLevel).toBe(0);
-        const [afterBrake] = world.step([FULL_THROTTLE]).cars;
-        expect(afterBrake.isBoosting).toBe(false);
-      },
-      ['drifter'],
-      flatArena,
     );
   });
 });

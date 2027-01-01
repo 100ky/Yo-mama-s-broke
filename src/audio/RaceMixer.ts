@@ -119,7 +119,6 @@ export class RaceMixer {
   private readonly playerIndices: readonly number[];
   /** One per car, in the order of snapshot.cars. */
   private readonly driving: readonly PlayedSound[];
-  private readonly skid: PlayedSound;
   private readonly scrape: PlayedSound;
   private readonly hitPauses: number[];
   private readonly voicePauses: number[];
@@ -129,8 +128,10 @@ export class RaceMixer {
   private readonly wereWet: boolean[];
   private readonly wereBoosting: boolean[];
   private readonly wereStunned: boolean[];
+  private readonly lastStunKinds: string[];
   private readonly lastDamage: number[];
   private readonly lastItems: (ItemKind | null)[];
+  private readonly lastCharges: number[];
   private waterY = Number.NEGATIVE_INFINITY;
   private presence = 0;
 
@@ -155,9 +156,8 @@ export class RaceMixer {
           ? [racers.length - 1]
           : [];
     this.driving = this.toys.map((toy) => createLoop(DRIVING_SOUNDS[toy]));
-    this.skid = createLoop('skid');
     this.scrape = createLoop('scrape');
-    this.loops = [...this.driving, this.skid, this.scrape];
+    this.loops = [...this.driving, this.scrape];
     this.hitPauses = racers.map(() => 0);
     this.voicePauses = racers.map(() => 0);
     this.flights = racers.map(() => 0);
@@ -165,8 +165,10 @@ export class RaceMixer {
     this.wereWet = racers.map(() => false);
     this.wereBoosting = racers.map(() => false);
     this.wereStunned = racers.map(() => false);
+    this.lastStunKinds = racers.map(() => 'none');
     this.lastDamage = racers.map(() => 0);
     this.lastItems = racers.map(() => null);
+    this.lastCharges = racers.map(() => 0);
   }
 
   /** Silence before a new race, on a track with water of the given height. */
@@ -183,8 +185,10 @@ export class RaceMixer {
     this.wereWet.fill(false);
     this.wereBoosting.fill(false);
     this.wereStunned.fill(false);
+    this.lastStunKinds.fill('none');
     this.lastDamage.fill(0);
     this.lastItems.fill(null);
+    this.lastCharges.fill(0);
   }
 
   /** Goes on after the finish, but only to let the race fade out. */
@@ -205,24 +209,17 @@ export class RaceMixer {
       );
     }
 
-    let skidVolume = 0;
     let scrapeVolume = 0;
     let effectPace = 0;
-    let maxDriftLevel = 0;
     for (const playerIndex of this.playerIndices) {
       const player = cars[playerIndex];
       const pace = player.speed / DRAWN_SPEED;
       const isScraping = player.impact > 0 && player.impact < MIN_HIT;
-      if (player.isDrifting) {
-        skidVolume = Math.max(skidVolume, Math.min(1, pace));
-        maxDriftLevel = Math.max(maxDriftLevel, player.driftLevel);
-      }
       if (isScraping)
         scrapeVolume = Math.max(scrapeVolume, Math.min(1, 2 * pace));
       effectPace = Math.max(effectPace, pace);
     }
     const rate = 0.8 + 0.2 * effectPace;
-    this.follow(this.skid, skidVolume, rate + maxDriftLevel * 0.14, 0);
     this.follow(this.scrape, scrapeVolume, rate, 0);
 
     this.hits.length = 0;
@@ -244,12 +241,21 @@ export class RaceMixer {
         this.hits.push({ sound: 'boost', volume: loudness, rate: 1, pan });
       }
       if (car.isStunned && !this.wereStunned[i]) {
-        this.hits.push({
-          sound: car.stunKind === 'daze' ? 'daze' : 'spinOut',
-          volume: loudness,
-          rate: 1,
-          pan,
-        });
+        const sound =
+          car.stunKind === 'squash'
+            ? 'hammer'
+            : car.stunKind === 'bubble'
+              ? 'pop'
+              : car.stunKind === 'daze'
+                ? 'daze'
+                : 'spinOut';
+        const rate = car.stunKind === 'bubble' ? 1.15 : 1;
+        this.hits.push({ sound, volume: loudness, rate, pan });
+      } else if (
+        this.lastStunKinds[i] === 'bubble' &&
+        car.stunKind !== 'bubble'
+      ) {
+        this.hits.push({ sound: 'pop', volume: loudness, rate: 1.4, pan });
       }
 
       const prevBroken = countBrokenParts(this.lastDamage[i]);
@@ -261,23 +267,50 @@ export class RaceMixer {
       }
 
       const prevItem = this.lastItems[i];
+      const prevCharges = this.lastCharges[i];
       if (prevItem === null && car.heldItem !== null) {
         if (this.playerIndices.includes(i)) {
           this.hits.push({ sound: 'pickup', volume: 1, rate: 1, pan: 0 });
         }
+      } else if (
+        prevItem === 'peashooter' &&
+        car.heldItem === 'peashooter' &&
+        car.heldItemCharges < prevCharges
+      ) {
+        this.hits.push({
+          sound: 'pop',
+          volume: 0.55 * loudness,
+          rate: 1.55,
+          pan,
+        });
+      } else if (
+        prevItem === 'hammer' &&
+        car.heldItem === 'hammer' &&
+        car.heldItemCharges < prevCharges
+      ) {
+        this.hits.push({ sound: 'hammer', volume: loudness, rate: 1, pan });
       } else if (prevItem !== null && car.heldItem === null && !car.isStunned) {
         this.hits.push({
-          sound: prevItem === 'shield' ? 'repair' : 'shoot',
+          sound:
+            prevItem === 'shield' || prevItem === 'magnet-wrench'
+              ? 'repair'
+              : prevItem === 'hammer'
+                ? 'hammer'
+                : prevItem === 'peashooter'
+                  ? 'pop'
+                  : 'shoot',
           volume: loudness,
-          rate: 1,
+          rate: prevItem === 'peashooter' ? 1.55 : 1,
           pan,
         });
       }
 
       this.wereBoosting[i] = car.isBoosting;
       this.wereStunned[i] = car.isStunned;
+      this.lastStunKinds[i] = car.stunKind;
       this.lastDamage[i] = car.damageMask;
       this.lastItems[i] = car.heldItem;
+      this.lastCharges[i] = car.heldItemCharges;
     }
   }
 

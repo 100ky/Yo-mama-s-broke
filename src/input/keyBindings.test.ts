@@ -14,7 +14,6 @@ describe('keyBindings', () => {
       brake: 'ArrowDown',
       left: 'ArrowLeft',
       right: 'ArrowRight',
-      drift: 'ShiftRight',
       item: 'Enter',
       reset: 'Backspace',
     });
@@ -23,7 +22,6 @@ describe('keyBindings', () => {
       brake: 'KeyS',
       left: 'KeyA',
       right: 'KeyD',
-      drift: 'Space',
       item: 'KeyE',
       reset: 'KeyR',
     });
@@ -45,7 +43,7 @@ describe('keyBindings', () => {
     );
   });
 
-  it('validates persisted bindings and migrates legacy 5- and 6-key saves', () => {
+  it('validates persisted bindings and migrates legacy saves with obsolete drift', () => {
     expect(sanitizeKeyBindings(DEFAULT_KEY_BINDINGS)).toEqual(
       DEFAULT_KEY_BINDINGS,
     );
@@ -110,10 +108,10 @@ describe('keyBindings', () => {
     expect(formatKeyCode('KeyW')).toBe('W');
     expect(formatKeyCode('Numpad8')).toBe('Num 8');
     expect(formatBindingsHint(DEFAULT_KEY_BINDINGS[0])).toBe(
-      'Šipky · P. Shift smyk · Enter zbraň · Backspace srovnat',
+      'Šipky · Enter zbraň · Backspace srovnat',
     );
     expect(formatBindingsHint(DEFAULT_KEY_BINDINGS[1])).toBe(
-      'WASD · Mezerník smyk · E zbraň · R srovnat',
+      'WASD · E zbraň · R srovnat',
     );
     expect(
       formatBindingsHint({
@@ -121,10 +119,9 @@ describe('keyBindings', () => {
         brake: 'KeyK',
         left: 'KeyJ',
         right: 'KeyL',
-        drift: 'KeyM',
         item: 'KeyU',
         reset: 'KeyY',
       }),
-    ).toBe('I/J/K/L · M smyk · U zbraň · Y srovnat');
+    ).toBe('I/J/K/L · U zbraň · Y srovnat');
   });
 });

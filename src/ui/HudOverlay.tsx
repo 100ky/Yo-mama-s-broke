@@ -21,9 +21,14 @@ const ITEM_META: Readonly<Record<ItemKind, { name: string; icon: string }>> = {
   bomb: { name: 'Bomba', icon: '💣' },
   'homing-marble': { name: 'Magnetka', icon: '🔴' },
   lego: { name: 'Kostka', icon: '🧱' },
-  'spring-boost': { name: 'Pružina', icon: '⚡' },
+  'spring-boost': { name: 'Turbo', icon: '⚡' },
   'magnet-wrench': { name: 'Šroubovák', icon: '🔧' },
   shield: { name: 'Štít', icon: '🛡️' },
+  peashooter: { name: 'Kuličkovka', icon: '🔫' },
+  hammer: { name: 'Kladívko', icon: '🔨' },
+  'spinning-top': { name: 'Káča', icon: '🌀' },
+  'bubble-blower': { name: 'Bublifuk', icon: '🫧' },
+  glue: { name: 'Lepidlo', icon: '🧪' },
 };
 
 function ItemAndHealth({
@@ -35,6 +40,9 @@ function ItemAndHealth({
 }) {
   const heldItem = useGameStore((s) =>
     player === 2 ? s.p2HeldItem : s.heldItem,
+  );
+  const heldItemCharges = useGameStore((s) =>
+    player === 2 ? s.p2HeldItemCharges : s.heldItemCharges,
   );
   const damageMask = useGameStore((s) =>
     player === 2 ? s.p2DamageMask : s.damageMask,
@@ -62,6 +70,11 @@ function ItemAndHealth({
       >
         <span aria-hidden="true">{meta ? meta.icon : '❓'}</span>
         <span className="font-bold">{meta ? meta.name : 'Krabička'}</span>
+        {heldItemCharges > 1 && (
+          <span className="rounded bg-amber-400/25 px-1 font-sans text-[10px] font-black text-amber-200 tabular-nums">
+            ×{heldItemCharges}
+          </span>
+        )}
         {isShield ? (
           <>
             <span className="rounded bg-sky-400/20 px-1 font-sans text-[10px] font-bold text-sky-200">
@@ -133,8 +146,6 @@ export function HudOverlay() {
   const countdown = useGameStore((s) => s.countdown);
   const keyBindings = useGameStore((s) => s.keyBindings);
   const speedKmh = useGameStore((s) => s.speedKmh);
-  const isDrifting = useGameStore((s) => s.isDrifting);
-  const driftLevel = useGameStore((s) => s.driftLevel);
   const isBoosting = useGameStore((s) => s.isBoosting);
   const isLapHighlight = useGameStore(
     (s) => s.lapTimesMs.length > 0 && s.lapTimeMs < 3500,
@@ -206,7 +217,6 @@ export function HudOverlay() {
                     {onlinePingMs !== null ? ` · ${onlinePingMs} ms` : ''}
                   </span>
                 )}
-                {isDrifting && <DriftBadge level={driftLevel} />}
                 {isBoosting && (
                   <span className="rounded bg-cyan-400 px-1.5 py-0.5 font-bold text-slate-950">
                     TURBO!
@@ -328,20 +338,6 @@ export function HudOverlay() {
   );
 }
 
-function DriftBadge({ level }: { level: 0 | 1 | 2 }) {
-  const style =
-    level === 2
-      ? 'bg-orange-400 text-slate-950'
-      : level === 1
-        ? 'bg-sky-400 text-slate-950'
-        : 'bg-amber-500 text-slate-950';
-  const label =
-    level === 2 ? 'DRIFT · SUPER!' : level === 1 ? 'DRIFT · MINI' : 'DRIFT';
-  return (
-    <span className={`rounded px-1.5 py-0.5 font-bold ${style}`}>{label}</span>
-  );
-}
-
 function IncomingThreatBanner({
   player,
   compact = false,
@@ -376,12 +372,6 @@ function IncomingThreatBanner({
  */
 function SplitView({ player }: { player: 1 | 2 }) {
   const isFirst = player === 1;
-  const isDrifting = useGameStore((s) =>
-    isFirst ? s.isDrifting : s.p2IsDrifting,
-  );
-  const driftLevel = useGameStore((s) =>
-    isFirst ? s.driftLevel : s.p2DriftLevel,
-  );
   const isBoosting = useGameStore((s) =>
     isFirst ? s.isBoosting : s.p2IsBoosting,
   );
@@ -423,7 +413,6 @@ function SplitView({ player }: { player: 1 | 2 }) {
           )}
           <div className="flex items-center gap-2 text-xs font-bold text-slate-950">
             {isFirst && <FrameRate />}
-            {isDrifting && <DriftBadge level={driftLevel} />}
             {isBoosting && (
               <span className="rounded bg-cyan-400 px-1.5 py-0.5">TURBO!</span>
             )}

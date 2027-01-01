@@ -23,20 +23,11 @@ interface Particle {
   b: number;
 }
 
-const SPARK_A = new THREE.Color(0xffb732);
-const SPARK_B = new THREE.Color(0xff6b2b);
-const DRIFT_T1_A = new THREE.Color(0x38bdf8);
-const DRIFT_T1_B = new THREE.Color(0xe0f2fe);
-const DRIFT_T2_A = new THREE.Color(0xff4d1a);
-const DRIFT_T2_B = new THREE.Color(0xfff066);
 const BOOST_A = new THREE.Color(0x22d3ee);
 const BOOST_B = new THREE.Color(0xfef08a);
 const IMPACT_A = new THREE.Color(0xfff4c2);
 const IMPACT_B = new THREE.Color(0xffa732);
 const DUST = new THREE.Color(0xf1e6c8);
-const DRIFT_SMOKE_T0 = new THREE.Color(0xe6dfd0);
-const DRIFT_SMOKE_T1 = new THREE.Color(0xbce3fa);
-const DRIFT_SMOKE_T2 = new THREE.Color(0xffd79e);
 const MILK = new THREE.Color(0xfbf8ef);
 const SMOKE = new THREE.Color(0x4b423b);
 const SHIELD_A = new THREE.Color(0x38bdf8);
@@ -47,6 +38,10 @@ const REPAIR_A = new THREE.Color(0x34d399);
 const REPAIR_B = new THREE.Color(0xfef08a);
 const DAZE_A = new THREE.Color(0xfacc15);
 const DAZE_B = new THREE.Color(0xfffbeb);
+const BUBBLE_POP_A = new THREE.Color(0xa5f3fc);
+const BUBBLE_POP_B = new THREE.Color(0xe9d5ff);
+const HAMMER_A = new THREE.Color(0xef4444);
+const HAMMER_B = new THREE.Color(0xfacc15);
 const FORWARD_Z = new THREE.Vector3(0, 0, 1);
 
 function makePool(size: number): Particle[] {
@@ -83,6 +78,7 @@ export class ParticleSystem {
   private readonly puffs: Particle[];
 
   private readonly seenBlasts = new Set<number>();
+  private readonly seenHammerHits = new Set<number>();
   private frameTick = 0;
 
   private readonly matrix = new THREE.Matrix4();
@@ -229,10 +225,11 @@ export class ParticleSystem {
         const prevCar = prev.cars[i];
         if (!prevCar) continue;
 
-        // Repair sparkles (also while held during 0-HP pit-stop repair)
+        // Repair sparkles (also while held during 0-HP pit-stop or wrench use)
         if (
           countBrokenParts(car.damageMask) <
-          countBrokenParts(prevCar.damageMask)
+            countBrokenParts(prevCar.damageMask) ||
+          (prevCar.heldItem === 'magnet-wrench' && car.heldItem === null)
         ) {
           this.burst(
             this.sparks,
@@ -287,102 +284,6 @@ export class ParticleSystem {
         const backZ = Math.cos(car.yaw);
         const rightX = Math.cos(car.yaw);
         const rightZ = -Math.sin(car.yaw);
-
-        // Drift sparks from both rear tires, tier-up pop burst, and low smoke wisps
-        if (car.isDrifting && car.isGrounded && car.speed > 7) {
-          if (car.driftLevel > prevCar.driftLevel) {
-            const popA = car.driftLevel === 2 ? DRIFT_T2_A : DRIFT_T1_A;
-            const popB = car.driftLevel === 2 ? DRIFT_T2_B : DRIFT_T1_B;
-            this.burst(
-              this.sparks,
-              car.position.x + backX * 0.72,
-              car.position.y + 0.24,
-              car.position.z + backZ * 0.72,
-              8,
-              7.2,
-              3.4,
-              1.05,
-              0.26,
-              popA,
-              popB,
-            );
-          }
-
-          const seed = this.frameTick * 17 + i * 31;
-          const isEven = ((this.frameTick + i) & 1) === 0;
-          const sparkColor =
-            car.driftLevel === 2
-              ? isEven
-                ? DRIFT_T2_A
-                : DRIFT_T2_B
-              : car.driftLevel === 1
-                ? isEven
-                  ? DRIFT_T1_A
-                  : DRIFT_T1_B
-                : isEven
-                  ? SPARK_A
-                  : SPARK_B;
-          const sparkSize =
-            car.driftLevel === 2 ? 1.15 : car.driftLevel === 1 ? 0.95 : 0.75;
-          const sparkLife =
-            car.driftLevel === 2 ? 0.26 : car.driftLevel === 1 ? 0.22 : 0.18;
-
-          const emitFromWheel = (side: number, salt: number) => {
-            const hash = ((seed + salt * 13) % 10) / 10;
-            const backSpeed = 4.5 + hash * 3.0;
-            const fanOut = -car.steer * 3.2 + (hash - 0.5) * 2.2;
-            const upSpeed = 1.8 + ((seed + salt * 7) % 10) * 0.16;
-            this.emit(
-              this.sparks,
-              car.position.x + backX * 0.74 + rightX * side,
-              car.position.y + 0.15,
-              car.position.z + backZ * 0.74 + rightZ * side,
-              backX * backSpeed + rightX * fanOut,
-              upSpeed,
-              backZ * backSpeed + rightZ * fanOut,
-              sparkSize,
-              sparkLife,
-              sparkColor,
-            );
-          };
-
-          if (car.driftLevel === 2) {
-            emitFromWheel(-0.58, 1);
-            emitFromWheel(0.58, 2);
-          } else if (car.driftLevel === 1) {
-            emitFromWheel(isEven ? -0.58 : 0.58, 1);
-          } else if (isEven) {
-            const wheelSide = ((this.frameTick + i) & 2) === 0 ? -0.58 : 0.58;
-            emitFromWheel(wheelSide, 1);
-          }
-
-          const smokeInterval = car.driftLevel >= 1 ? 2 : 3;
-          if ((this.frameTick + i) % smokeInterval === 0) {
-            const smokeSide = ((this.frameTick + i) & 1) === 0 ? -0.56 : 0.56;
-            const smokeColor =
-              car.driftLevel === 2
-                ? DRIFT_SMOKE_T2
-                : car.driftLevel === 1
-                  ? DRIFT_SMOKE_T1
-                  : DRIFT_SMOKE_T0;
-            const smokeSize =
-              car.driftLevel === 2 ? 0.95 : car.driftLevel === 1 ? 0.84 : 0.72;
-            const smokeLife =
-              car.driftLevel === 2 ? 0.44 : car.driftLevel === 1 ? 0.39 : 0.34;
-            this.emit(
-              this.puffs,
-              car.position.x + backX * 0.7 + rightX * smokeSide,
-              car.position.y + 0.14,
-              car.position.z + backZ * 0.7 + rightZ * smokeSide,
-              backX * 2.2 - rightX * car.steer * 1.8,
-              0.9 + (seed % 4) * 0.25,
-              backZ * 2.2 - rightZ * car.steer * 1.8,
-              smokeSize,
-              smokeLife,
-              smokeColor,
-            );
-          }
-        }
 
         // Initial boost burst + lively alternating exhaust streaks
         if (!prevCar.isBoosting && car.isBoosting) {
@@ -502,6 +403,23 @@ export class ParticleSystem {
           );
         }
 
+        // Bubble pop burst when leaving bubble trap
+        if (prevCar.stunKind === 'bubble' && car.stunKind !== 'bubble') {
+          this.burst(
+            this.sparks,
+            car.position.x,
+            car.position.y + 1.0,
+            car.position.z,
+            14,
+            7.0,
+            4.5,
+            1.1,
+            0.35,
+            BUBBLE_POP_A,
+            BUBBLE_POP_B,
+          );
+        }
+
         // Shield shatter
         if (
           prevCar.heldItem === 'shield' &&
@@ -525,6 +443,26 @@ export class ParticleSystem {
       }
 
       for (const hazard of curr.hazards) {
+        if (
+          hazard.kind === 'hammer-hit' &&
+          !this.seenHammerHits.has(hazard.id)
+        ) {
+          this.seenHammerHits.add(hazard.id);
+          this.burst(
+            this.sparks,
+            hazard.position.x,
+            hazard.position.y + 0.4,
+            hazard.position.z,
+            14,
+            9.5,
+            5.5,
+            1.15,
+            0.36,
+            HAMMER_A,
+            HAMMER_B,
+          );
+          continue;
+        }
         if (hazard.kind !== 'bomb-blast' || this.seenBlasts.has(hazard.id)) {
           continue;
         }
@@ -647,6 +585,7 @@ export class ParticleSystem {
 
   reset(): void {
     this.seenBlasts.clear();
+    this.seenHammerHits.clear();
     this.frameTick = 0;
     for (let i = 0; i < MAX_SPARKS; i += 1) {
       this.sparks[i].active = false;

@@ -132,14 +132,14 @@ export class GameEngine {
   private accumulator = 0;
   private lastTelemetryMs = 0;
   private shownCountdown = 0;
-  private shownDriftLevel: 0 | 1 | 2 = 0;
   private shownIncomingThreat = false;
   private shownItem: string | null = null;
+  private shownCharges = 0;
   private shownDamage = 0;
   private shownHp = 0;
-  private shownP2DriftLevel: 0 | 1 | 2 = 0;
   private shownP2IncomingThreat = false;
   private shownP2Item: string | null = null;
+  private shownP2Charges = 0;
   private shownP2Damage = 0;
   private shownP2Hp = 0;
   private raceId = 0;
@@ -859,23 +859,23 @@ export class GameEngine {
 
     const countdown = Math.ceil(race.countdownTicks * FIXED_DT);
     const incomingThreat = hasIncomingMarbleThreat(car, snapshot.hazards);
-    const p2DriftLevel = secondCar?.driftLevel ?? 0;
     const p2IncomingThreat = secondCar
       ? hasIncomingMarbleThreat(secondCar, snapshot.hazards)
       : false;
     const p2Item = secondCar?.heldItem ?? null;
+    const p2Charges = secondCar?.heldItemCharges ?? 0;
     const p2Damage = secondCar?.damageMask ?? 0;
     const p2Hp = secondCar?.hp ?? 0;
     const urgentChange =
       countdown !== this.shownCountdown ||
-      car.driftLevel !== this.shownDriftLevel ||
       incomingThreat !== this.shownIncomingThreat ||
       car.heldItem !== this.shownItem ||
+      car.heldItemCharges !== this.shownCharges ||
       car.damageMask !== this.shownDamage ||
       car.hp !== this.shownHp ||
-      p2DriftLevel !== this.shownP2DriftLevel ||
       p2IncomingThreat !== this.shownP2IncomingThreat ||
       p2Item !== this.shownP2Item ||
+      p2Charges !== this.shownP2Charges ||
       p2Damage !== this.shownP2Damage ||
       p2Hp !== this.shownP2Hp;
     if (nowMs - this.lastTelemetryMs < TELEMETRY_INTERVAL_MS && !urgentChange) {
@@ -883,14 +883,14 @@ export class GameEngine {
     }
     this.lastTelemetryMs = nowMs;
     this.shownCountdown = countdown;
-    this.shownDriftLevel = car.driftLevel;
     this.shownIncomingThreat = incomingThreat;
     this.shownItem = car.heldItem;
+    this.shownCharges = car.heldItemCharges;
     this.shownDamage = car.damageMask;
     this.shownHp = car.hp;
-    this.shownP2DriftLevel = p2DriftLevel;
     this.shownP2IncomingThreat = p2IncomingThreat;
     this.shownP2Item = p2Item;
+    this.shownP2Charges = p2Charges;
     this.shownP2Damage = p2Damage;
     this.shownP2Hp = p2Hp;
 
@@ -906,8 +906,6 @@ export class GameEngine {
     }
     store.setTelemetry({
       speedKmh: Math.round(car.speed * 3.6),
-      isDrifting: car.isDrifting,
-      driftLevel: car.driftLevel,
       incomingThreat,
       fps: Math.round(1000 / Math.max(1, this.quality.frameMs)),
       countdown,
@@ -915,6 +913,7 @@ export class GameEngine {
       place: car.place,
       isWrongWay: car.isWrongWay,
       heldItem: car.heldItem,
+      heldItemCharges: car.heldItemCharges,
       isBoosting: car.isBoosting,
       damageMask: car.damageMask,
       hp: car.hp,
@@ -931,13 +930,12 @@ export class GameEngine {
       })),
       ...(secondCar && {
         p2SpeedKmh: Math.round(secondCar.speed * 3.6),
-        p2IsDrifting: secondCar.isDrifting,
-        p2DriftLevel,
         p2IncomingThreat,
         p2LapTimeMs,
         p2Place: secondCar.place,
         p2IsWrongWay: secondCar.isWrongWay,
         p2HeldItem: secondCar.heldItem,
+        p2HeldItemCharges: secondCar.heldItemCharges,
         p2IsBoosting: secondCar.isBoosting,
         p2DamageMask: secondCar.damageMask,
         p2Hp: secondCar.hp,

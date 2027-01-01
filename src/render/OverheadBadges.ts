@@ -23,9 +23,14 @@ const ITEM_LABELS: Readonly<Record<ItemKind, string>> = {
   bomb: 'Bomba',
   'homing-marble': 'Magnetka',
   lego: 'Kostka',
-  'spring-boost': 'Pružina',
+  'spring-boost': 'Turbo',
   'magnet-wrench': 'Šroubovák',
   shield: 'Štít',
+  peashooter: 'Kuličkovka',
+  hammer: 'Kladívko',
+  'spinning-top': 'Káča',
+  'bubble-blower': 'Bublifuk',
+  glue: 'Lepidlo',
 };
 
 interface BadgeSlot {
@@ -42,6 +47,7 @@ interface BadgeSlot {
   lastHp: number;
   lastMaxHp: number;
   lastItem: ItemKind | null;
+  lastCharges: number;
   itemPop: number;
   baseVisible: boolean;
 }
@@ -192,6 +198,70 @@ function drawItemIcon(
     ctx.lineWidth = 2;
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.7)';
     ctx.stroke();
+  } else if (item === 'peashooter') {
+    ctx.fillStyle = '#84cc16';
+    roundedRectPath(ctx, -14, -5, 22, 9, 4);
+    ctx.fill();
+    ctx.fillStyle = '#65a30d';
+    ctx.fillRect(-10, 2, 7, 11);
+    ctx.fillStyle = '#bef264';
+    ctx.beginPath();
+    ctx.arc(13, -1, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (item === 'hammer') {
+    ctx.rotate(-0.35);
+    ctx.fillStyle = '#d6a76c';
+    ctx.fillRect(-3, -4, 6, 20);
+    ctx.fillStyle = '#ef4444';
+    roundedRectPath(ctx, -14, -14, 28, 13, 4);
+    ctx.fill();
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(-15, -14, 5, 13);
+    ctx.fillRect(10, -14, 5, 13);
+  } else if (item === 'spinning-top') {
+    ctx.fillStyle = '#2563eb';
+    ctx.beginPath();
+    ctx.moveTo(0, 15);
+    ctx.lineTo(-14, 0);
+    ctx.lineTo(14, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(-14, -5, 28, 6);
+    ctx.fillStyle = '#ef4444';
+    ctx.beginPath();
+    ctx.moveTo(-12, -5);
+    ctx.lineTo(12, -5);
+    ctx.lineTo(6, -12);
+    ctx.lineTo(-6, -12);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#d6a76c';
+    ctx.fillRect(-2.5, -17, 5, 6);
+  } else if (item === 'bubble-blower') {
+    ctx.strokeStyle = '#67e8f9';
+    ctx.fillStyle = 'rgba(165, 243, 252, 0.45)';
+    ctx.lineWidth = 2.5;
+    for (const [bx, by, br] of [
+      [-6, 4, 8],
+      [7, -4, 7],
+      [6, 9, 4.5],
+    ] as const) {
+      ctx.beginPath();
+      ctx.arc(bx, by, br, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+  } else if (item === 'glue') {
+    ctx.fillStyle = '#f8f3e3';
+    roundedRectPath(ctx, -14, -2, 28, 12, 6);
+    ctx.fill();
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(0, -8, 6, 0, Math.PI * 2);
+    ctx.fill();
   } else {
     ctx.rotate(-0.6);
     ctx.fillStyle = '#5eead4';
@@ -211,6 +281,7 @@ function redrawBadge(
   hp: number,
   maxHp: number,
   heldItem: ItemKind | null,
+  charges: number,
 ): void {
   const { ctx, canvasHeight, racerLabel } = slot;
   if (!ctx) return;
@@ -231,10 +302,14 @@ function redrawBadge(
     drawItemIcon(ctx, heldItem, 52, 31);
 
     ctx.fillStyle = isShield ? '#e0f2fe' : '#fef3c7';
-    ctx.font = 'bold 24px system-ui, sans-serif';
+    ctx.font = 'bold 22px system-ui, sans-serif';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText(ITEM_LABELS[heldItem], 78, 32);
+    const label =
+      charges > 1
+        ? `${ITEM_LABELS[heldItem]} ×${charges}`
+        : ITEM_LABELS[heldItem];
+    ctx.fillText(label, 76, 32);
   }
 
   // Optional player nickname pill for online races
@@ -301,6 +376,7 @@ function redrawBadge(
   slot.lastHp = hp;
   slot.lastMaxHp = maxHp;
   slot.lastItem = heldItem;
+  slot.lastCharges = charges;
 }
 
 /** 3D overhead sprites showing each car's HP and rolled mystery-box item. */
@@ -375,6 +451,7 @@ export class OverheadBadges {
         lastHp: -1,
         lastMaxHp: -1,
         lastItem: null,
+        lastCharges: 0,
         itemPop: 0,
         baseVisible: false,
       });
@@ -414,9 +491,10 @@ export class OverheadBadges {
       if (
         car.hp !== slot.lastHp ||
         car.maxHp !== slot.lastMaxHp ||
-        car.heldItem !== slot.lastItem
+        car.heldItem !== slot.lastItem ||
+        car.heldItemCharges !== slot.lastCharges
       ) {
-        redrawBadge(slot, car.hp, car.maxHp, car.heldItem);
+        redrawBadge(slot, car.hp, car.maxHp, car.heldItem, car.heldItemCharges);
       }
 
       if (slot.itemPop > 0) {
@@ -453,6 +531,7 @@ export class OverheadBadges {
       slot.lastHp = -1;
       slot.lastMaxHp = -1;
       slot.lastItem = null;
+      slot.lastCharges = 0;
       slot.itemPop = 0;
       slot.baseVisible = false;
       slot.sprite.visible = false;

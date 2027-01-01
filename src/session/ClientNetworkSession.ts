@@ -72,8 +72,6 @@ function buildInitialSnapshot(
       up: { x: 0, y: 1, z: 0 },
       speed: 0,
       steer: 0,
-      isDrifting: false,
-      driftLevel: 0,
       isGrounded: false,
       isHeld: true,
       carryKind: 'place',
@@ -83,6 +81,7 @@ function buildInitialSnapshot(
       hp: maxHp,
       maxHp,
       heldItem: null,
+      heldItemCharges: 0,
       isBoosting: false,
       isStunned: false,
       stunKind: 'none',
@@ -264,7 +263,7 @@ export class ClientNetworkSession implements SessionDriver {
       ? (localInput[0] as InputCommand | undefined)
       : (localInput as InputCommand);
     if (cmd) {
-      const sig = `${Math.round(cmd.throttle * 10)},${Math.round(cmd.steer * 10)},${cmd.drift ? 1 : 0},${cmd.useItem ? 1 : 0}`;
+      const sig = `${Math.round(cmd.throttle * 10)},${Math.round(cmd.steer * 10)},${cmd.useItem ? 1 : 0},${cmd.reset ? 1 : 0}`;
       if (
         sig !== this.lastSentSig ||
         this.localTick - this.lastSentTick >= INPUT_SEND_INTERVAL_TICKS

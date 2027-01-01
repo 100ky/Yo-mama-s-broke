@@ -6,8 +6,13 @@ import { SceneryBatch } from './SceneryBatch';
 const MAX_BOXES = 48;
 const MAX_PARTS = 24;
 const MAX_MARBLES = 24;
-const MAX_LEGOS = 24;
+const MAX_LEGOS = 48;
 const MAX_BLASTS = 8;
+const MAX_PEAS = 40;
+const MAX_HAMMERS = 8;
+const MAX_TOPS = 16;
+const MAX_BUBBLES = 36;
+const MAX_GLUES = 48;
 
 const BOX_YELLOW = new THREE.Color(0xffc824);
 const BOX_RED = new THREE.Color(0xd9382a);
@@ -15,6 +20,10 @@ const BRASS = new THREE.Color(0xe0a938);
 const STEEL = new THREE.Color(0xc8cfd8);
 const LEGO_RED = new THREE.Color(0xd63227);
 const LEGO_YELLOW = new THREE.Color(0xf6c324);
+const WOOD_LIGHT = new THREE.Color(0xd6a76c);
+const TOP_BLUE = new THREE.Color(0x2563eb);
+const GLUE_CREAM = new THREE.Color(0xf8f3e3);
+const GLUE_RIM = new THREE.Color(0xfffdf5);
 
 function createQuestionBoxTexture(): THREE.CanvasTexture {
   const size = 128;
@@ -79,6 +88,73 @@ function createLegoGeometry(): THREE.BufferGeometry {
   return batch.build();
 }
 
+function createHammerGeometry(): THREE.BufferGeometry {
+  const batch = new SceneryBatch();
+  // Handle pivots near bottom so swinging rotation arcs nicely onto the target
+  batch.addGeometry(
+    new THREE.CylinderGeometry(0.13, 0.16, 2.2, 8).translate(0, 1.1, 0),
+    WOOD_LIGHT,
+  );
+  batch.addGeometry(
+    new THREE.CylinderGeometry(0.68, 0.68, 1.7, 12)
+      .rotateZ(Math.PI / 2)
+      .translate(0, 2.35, 0),
+    LEGO_RED,
+  );
+  for (const side of [-0.88, 0.88]) {
+    batch.addGeometry(
+      new THREE.CylinderGeometry(0.72, 0.72, 0.18, 12)
+        .rotateZ(Math.PI / 2)
+        .translate(side, 2.35, 0),
+      LEGO_YELLOW,
+    );
+  }
+  return batch.build();
+}
+
+function createTopGeometry(): THREE.BufferGeometry {
+  const batch = new SceneryBatch();
+  batch.addGeometry(
+    new THREE.ConeGeometry(0.72, 0.65, 14)
+      .rotateX(Math.PI)
+      .translate(0, 0.22, 0),
+    TOP_BLUE,
+  );
+  batch.addGeometry(
+    new THREE.CylinderGeometry(0.76, 0.76, 0.24, 14).translate(0, 0.6, 0),
+    LEGO_YELLOW,
+  );
+  batch.addGeometry(
+    new THREE.CylinderGeometry(0.45, 0.72, 0.3, 14).translate(0, 0.85, 0),
+    LEGO_RED,
+  );
+  batch.addGeometry(
+    new THREE.CylinderGeometry(0.12, 0.14, 0.55, 8).translate(0, 1.25, 0),
+    WOOD_LIGHT,
+  );
+  return batch.build();
+}
+
+function createGlueGeometry(): THREE.BufferGeometry {
+  const batch = new SceneryBatch();
+  batch.addGeometry(
+    new THREE.CylinderGeometry(1.75, 1.85, 0.09, 16),
+    GLUE_CREAM,
+  );
+  for (const [x, z, r] of [
+    [1.15, 0.75, 0.62],
+    [-1.2, 0.55, 0.58],
+    [0.35, -1.35, 0.66],
+    [-0.95, -0.95, 0.5],
+  ] as const) {
+    batch.addGeometry(
+      new THREE.CylinderGeometry(r, r * 1.08, 0.08, 10).translate(x, 0.01, z),
+      GLUE_RIM,
+    );
+  }
+  return batch.build();
+}
+
 /** Instanced rendering for mystery boxes, screws, nuts, marbles, and bricks. */
 export class PickupsView {
   readonly root = new THREE.Group();
@@ -88,6 +164,11 @@ export class PickupsView {
   private readonly marbles: THREE.InstancedMesh;
   private readonly legos: THREE.InstancedMesh;
   private readonly blasts: THREE.InstancedMesh;
+  private readonly peas: THREE.InstancedMesh;
+  private readonly hammers: THREE.InstancedMesh;
+  private readonly tops: THREE.InstancedMesh;
+  private readonly bubbles: THREE.InstancedMesh;
+  private readonly glues: THREE.InstancedMesh;
   private readonly ownedGeometries: THREE.BufferGeometry[] = [];
   private readonly ownedMaterials: THREE.Material[] = [];
   private readonly ownedTextures: THREE.Texture[] = [];
@@ -172,6 +253,66 @@ export class PickupsView {
       blastMat,
       MAX_BLASTS,
     );
+
+    const peaGeo = new THREE.SphereGeometry(0.32, 10, 8);
+    const peaMat = new THREE.MeshPhongMaterial({
+      color: 0x84cc16,
+      shininess: 70,
+    });
+    this.ownedGeometries.push(peaGeo);
+    this.ownedMaterials.push(peaMat);
+    this.peas = this.createMesh('peas', peaGeo, peaMat, MAX_PEAS);
+
+    const hammerGeo = createHammerGeometry();
+    const hammerMat = new THREE.MeshPhongMaterial({
+      vertexColors: true,
+      shininess: 40,
+    });
+    this.ownedGeometries.push(hammerGeo);
+    this.ownedMaterials.push(hammerMat);
+    this.hammers = this.createMesh(
+      'hammers',
+      hammerGeo,
+      hammerMat,
+      MAX_HAMMERS,
+    );
+
+    const topGeo = createTopGeometry();
+    const topMat = new THREE.MeshPhongMaterial({
+      vertexColors: true,
+      shininess: 65,
+    });
+    this.ownedGeometries.push(topGeo);
+    this.ownedMaterials.push(topMat);
+    this.tops = this.createMesh('spinning_tops', topGeo, topMat, MAX_TOPS);
+
+    const bubbleGeo = new THREE.SphereGeometry(0.95, 14, 10);
+    const bubbleMat = new THREE.MeshPhongMaterial({
+      color: 0xa5f3fc,
+      emissive: 0xc4b5fd,
+      emissiveIntensity: 0.25,
+      shininess: 110,
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false,
+    });
+    this.ownedGeometries.push(bubbleGeo);
+    this.ownedMaterials.push(bubbleMat);
+    this.bubbles = this.createMesh(
+      'bubbles',
+      bubbleGeo,
+      bubbleMat,
+      MAX_BUBBLES,
+    );
+
+    const glueGeo = createGlueGeometry();
+    const glueMat = new THREE.MeshPhongMaterial({
+      vertexColors: true,
+      shininess: 95,
+    });
+    this.ownedGeometries.push(glueGeo);
+    this.ownedMaterials.push(glueMat);
+    this.glues = this.createMesh('glue_puddles', glueGeo, glueMat, MAX_GLUES);
   }
 
   private createMesh(
@@ -242,6 +383,11 @@ export class PickupsView {
     let marbleCount = 0;
     let legoCount = 0;
     let blastCount = 0;
+    let peaCount = 0;
+    let hammerCount = 0;
+    let topCount = 0;
+    let bubbleCount = 0;
+    let glueCount = 0;
     for (const hazard of hazards) {
       this.position.set(
         hazard.position.x,
@@ -258,6 +404,47 @@ export class PickupsView {
         this.scale.set(radius, thickness, radius);
         this.matrix.compose(this.position, this.quaternion, this.scale);
         this.blasts.setMatrixAt(blastCount++, this.matrix);
+      } else if (hazard.kind === 'hammer-hit') {
+        if (hammerCount >= MAX_HAMMERS) continue;
+        const p = THREE.MathUtils.clamp(hazard.yaw, 0, 1);
+        const swing =
+          p < 0.35
+            ? THREE.MathUtils.lerp(-1.25, 0.28, p / 0.35)
+            : THREE.MathUtils.lerp(0.28, -0.35, (p - 0.35) / 0.65);
+        this.position.y += 0.4;
+        this.euler.set(swing, t * 0.5 + hazard.id, 0);
+        this.quaternion.setFromEuler(this.euler);
+        this.scale.setScalar(1.35 * (p > 0.8 ? 1 - (p - 0.8) / 0.2 : 1));
+        this.matrix.compose(this.position, this.quaternion, this.scale);
+        this.hammers.setMatrixAt(hammerCount++, this.matrix);
+      } else if (hazard.kind === 'pea') {
+        if (peaCount >= MAX_PEAS) continue;
+        this.quaternion.identity();
+        this.scale.setScalar(1);
+        this.matrix.compose(this.position, this.quaternion, this.scale);
+        this.peas.setMatrixAt(peaCount++, this.matrix);
+      } else if (hazard.kind === 'spinning-top') {
+        if (topCount >= MAX_TOPS) continue;
+        this.euler.set(0.16, hazard.yaw, 0);
+        this.quaternion.setFromEuler(this.euler);
+        this.scale.setScalar(1.15);
+        this.matrix.compose(this.position, this.quaternion, this.scale);
+        this.tops.setMatrixAt(topCount++, this.matrix);
+      } else if (hazard.kind === 'bubble') {
+        if (bubbleCount >= MAX_BUBBLES) continue;
+        this.position.y += Math.sin(t * 3.2 + hazard.id) * 0.2;
+        const wobble = 1 + Math.sin(t * 5 + hazard.id * 1.7) * 0.08;
+        this.quaternion.identity();
+        this.scale.set(wobble, 2 - wobble, wobble);
+        this.matrix.compose(this.position, this.quaternion, this.scale);
+        this.bubbles.setMatrixAt(bubbleCount++, this.matrix);
+      } else if (hazard.kind === 'glue') {
+        if (glueCount >= MAX_GLUES) continue;
+        this.euler.set(0, hazard.yaw, 0);
+        this.quaternion.setFromEuler(this.euler);
+        this.scale.setScalar(1);
+        this.matrix.compose(this.position, this.quaternion, this.scale);
+        this.glues.setMatrixAt(glueCount++, this.matrix);
       } else if (hazard.kind === 'lego') {
         if (legoCount >= MAX_LEGOS) continue;
         this.euler.set(0, hazard.yaw, 0);
@@ -280,10 +467,20 @@ export class PickupsView {
     this.marbles.count = marbleCount;
     this.legos.count = legoCount;
     this.blasts.count = blastCount;
+    this.peas.count = peaCount;
+    this.hammers.count = hammerCount;
+    this.tops.count = topCount;
+    this.bubbles.count = bubbleCount;
+    this.glues.count = glueCount;
     // Even nothing would cost a draw call
     this.marbles.visible = marbleCount > 0;
     this.legos.visible = legoCount > 0;
     this.blasts.visible = blastCount > 0;
+    this.peas.visible = peaCount > 0;
+    this.hammers.visible = hammerCount > 0;
+    this.tops.visible = topCount > 0;
+    this.bubbles.visible = bubbleCount > 0;
+    this.glues.visible = glueCount > 0;
     if (marbleCount > 0) {
       this.marbles.instanceMatrix.needsUpdate = true;
       if (this.marbles.instanceColor) {
@@ -292,6 +489,11 @@ export class PickupsView {
     }
     if (legoCount > 0) this.legos.instanceMatrix.needsUpdate = true;
     if (blastCount > 0) this.blasts.instanceMatrix.needsUpdate = true;
+    if (peaCount > 0) this.peas.instanceMatrix.needsUpdate = true;
+    if (hammerCount > 0) this.hammers.instanceMatrix.needsUpdate = true;
+    if (topCount > 0) this.tops.instanceMatrix.needsUpdate = true;
+    if (bubbleCount > 0) this.bubbles.instanceMatrix.needsUpdate = true;
+    if (glueCount > 0) this.glues.instanceMatrix.needsUpdate = true;
   }
 
   dispose(): void {
@@ -302,6 +504,11 @@ export class PickupsView {
     this.marbles.dispose();
     this.legos.dispose();
     this.blasts.dispose();
+    this.peas.dispose();
+    this.hammers.dispose();
+    this.tops.dispose();
+    this.bubbles.dispose();
+    this.glues.dispose();
     for (const geometry of this.ownedGeometries) geometry.dispose();
     for (const material of this.ownedMaterials) material.dispose();
     for (const texture of this.ownedTextures) texture.dispose();

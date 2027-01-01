@@ -1,5 +1,5 @@
 export type ControlAction =
-  'gas' | 'brake' | 'left' | 'right' | 'drift' | 'item' | 'reset';
+  'gas' | 'brake' | 'left' | 'right' | 'item' | 'reset';
 export type KeyBindings = Readonly<Record<ControlAction, string>>;
 export type PlayerId = 1 | 2;
 export type PlayerKeyBindings = readonly [p1: KeyBindings, p2: KeyBindings];
@@ -12,7 +12,6 @@ export const CONTROL_ACTIONS: readonly {
   { action: 'brake', label: 'Brzda' },
   { action: 'left', label: 'Vlevo' },
   { action: 'right', label: 'Vpravo' },
-  { action: 'drift', label: 'Smyk' },
   { action: 'item', label: 'Zbraň' },
   { action: 'reset', label: 'Srovnat' },
 ];
@@ -23,7 +22,6 @@ export const DEFAULT_KEY_BINDINGS: PlayerKeyBindings = [
     brake: 'ArrowDown',
     left: 'ArrowLeft',
     right: 'ArrowRight',
-    drift: 'ShiftRight',
     item: 'Enter',
     reset: 'Backspace',
   },
@@ -32,7 +30,6 @@ export const DEFAULT_KEY_BINDINGS: PlayerKeyBindings = [
     brake: 'KeyS',
     left: 'KeyA',
     right: 'KeyD',
-    drift: 'Space',
     item: 'KeyE',
     reset: 'KeyR',
   },
@@ -147,7 +144,9 @@ export function sanitizeKeyBindings(
   const used = new Set<string>();
   const collectUsed = (obj: unknown) => {
     if (typeof obj !== 'object' || obj === null) return;
-    for (const v of Object.values(obj as Record<string, unknown>)) {
+    const record = obj as Record<string, unknown>;
+    for (const { action } of CONTROL_ACTIONS) {
+      const v = record[action];
       if (typeof v === 'string' && v.length > 0 && v !== 'Escape') used.add(v);
     }
   };
@@ -199,5 +198,5 @@ export function formatBindingsHint(bindings: KeyBindings): string {
     : isWasd
       ? 'WASD'
       : `${formatKeyCode(bindings.gas)}/${formatKeyCode(bindings.left)}/${formatKeyCode(bindings.brake)}/${formatKeyCode(bindings.right)}`;
-  return `${move} · ${formatKeyCode(bindings.drift)} smyk · ${formatKeyCode(bindings.item)} zbraň · ${formatKeyCode(bindings.reset)} srovnat`;
+  return `${move} · ${formatKeyCode(bindings.item)} zbraň · ${formatKeyCode(bindings.reset)} srovnat`;
 }
