@@ -1,6 +1,6 @@
 # AGENTS.md — Yo Mama's Broke
 
-Krátký průvodce architekturou a pravidly spolupráce pro AI agenty (Claude / Gemini). Detailní výzkum je v [Architektura 3D Webové Závodní Hry.md](Architektura%203D%20Webov%C3%A9%20Z%C3%A1vodn%C3%AD%20Hry.md).
+Krátký průvodce architekturou a pravidly spolupráce pro AI agenty (Claude / Gemini).
 
 ## Stack (zamčený pro MVP)
 

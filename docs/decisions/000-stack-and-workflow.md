@@ -1,7 +1,6 @@
 # ADR 000: Základní stack a workflow spolupráce
 
 - **Stav:** Přijato (2026-12-20)
-- **Zdrojový výzkum:** [Architektura 3D Webové Závodní Hry.md](../../Architektura%203D%20Webov%C3%A9%20Z%C3%A1vodn%C3%AD%20Hry.md)
 
 ## Rozhodnutí
 
