@@ -1,6 +1,9 @@
+import type { CupRaceScoreEntry } from '../sim/cup';
 import type { ToyKind } from '../sim/racers';
+import type { Standing } from '../sim/standings';
 import type { TrackObstacleKind } from '../sim/track';
 import type {
+  CarryKind,
   CarSnapshot,
   HazardKind,
   HazardSnapshot,
@@ -9,6 +12,7 @@ import type {
   MovableSnapshot,
   PickupKind,
   PickupSnapshot,
+  StunKind,
   Vec3,
   WorldSnapshot,
 } from '../sim/types';
@@ -35,6 +39,13 @@ export interface MovableLayoutItem {
   readonly halfDepth: number;
 }
 
+export interface OnlineCupMeta {
+  readonly raceIndex: number;
+  readonly totalRaces: number;
+  readonly trackIds: readonly string[];
+  readonly scores: Readonly<Record<string, number>>;
+}
+
 export type ReliableMessage =
   | {
       readonly type: 'race-start';
@@ -44,6 +55,20 @@ export type ReliableMessage =
       readonly racers: readonly OnlineRacerSlot[];
       readonly pickups: readonly PickupLayoutItem[];
       readonly movables: readonly MovableLayoutItem[];
+      readonly cup?: OnlineCupMeta;
+    }
+  | {
+      readonly type: 'cup-scored';
+      readonly raceIndex: number;
+      readonly standings: readonly Standing[];
+      readonly scores: Readonly<Record<string, number>>;
+      readonly lastRace: readonly CupRaceScoreEntry[];
+      readonly cupOrder: readonly string[];
+      readonly winnerId: string | null;
+    }
+  | {
+      readonly type: 'player-upgrades';
+      readonly upgrades: UpgradeLevels;
     }
   | { readonly type: 'return-lobby' }
   | { readonly type: 'post-ready'; readonly ready: boolean }
@@ -78,6 +103,13 @@ const HAZARD_LIST: readonly HazardKind[] = [
   'lego',
   'bomb-blast',
 ];
+const CARRY_LIST: readonly CarryKind[] = [
+  'none',
+  'place',
+  'fall',
+  'repair',
+  'nudge',
+];
 
 function r2(value: number): number {
   return Math.round(value * 100) / 100;
@@ -106,6 +138,7 @@ interface EncodedInputPacket {
   st: number;
   d: 0 | 1;
   u: 0 | 1;
+  r?: 0 | 1;
 }
 
 export function encodeInput(input: InputCommand): string {
@@ -116,6 +149,7 @@ export function encodeInput(input: InputCommand): string {
     st: r2(input.steer),
     d: input.drift ? 1 : 0,
     u: input.useItem ? 1 : 0,
+    ...(input.reset ? { r: 1 as const } : {}),
   };
   return JSON.stringify(packet);
 }
@@ -138,6 +172,7 @@ export function decodeInput(raw: string): InputCommand | null {
       steer,
       drift: data.d === 1,
       useItem: data.u === 1,
+      reset: data.r === 1,
     };
   } catch {
     return null;
@@ -204,6 +239,7 @@ export function extractMovableLayout(
 export function encodeSnapshot(snapshot: WorldSnapshot): string {
   const { tick, race, cars, pickups, hazards, movables } = snapshot;
   const encodedCars: EncodedCar[] = cars.map((car) => {
+    const carryCode = Math.max(0, CARRY_LIST.indexOf(car.carryKind));
     const flags =
       (car.isDrifting ? 1 : 0) |
       (car.isGrounded ? 2 : 0) |
@@ -211,7 +247,10 @@ export function encodeSnapshot(snapshot: WorldSnapshot): string {
       (car.isBoosting ? 8 : 0) |
       (car.isStunned ? 16 : 0) |
       (car.isWrongWay ? 32 : 0) |
-      ((car.driftLevel & 3) << 6);
+      ((car.driftLevel & 3) << 6) |
+      (car.stunKind === 'daze' ? 256 : 0) |
+      ((carryCode & 7) << 9) |
+      (car.isInvulnerable ? 4096 : 0);
     const itemIndex = car.heldItem ? ITEM_LIST.indexOf(car.heldItem) + 1 : 0;
     return [
       r2(car.position.x),
@@ -298,6 +337,17 @@ export function decodeSnapshot(
       if (!Array.isArray(row) || row.length < 20) continue;
       const flags = row[9];
       const rawDriftLevel = (flags >> 6) & 3;
+      const isStunned = (flags & 16) !== 0;
+      const isHeld = (flags & 4) !== 0;
+      const stunKind: StunKind = isStunned
+        ? (flags & 256) !== 0
+          ? 'daze'
+          : 'spin'
+        : 'none';
+      const rawCarryCode = (flags >> 9) & 7;
+      const carryKind: CarryKind =
+        CARRY_LIST[rawCarryCode] ?? (isHeld ? 'fall' : 'none');
+      const isInvulnerable = (flags & 4096) !== 0;
       const itemCode = row[14];
       cars.push({
         id: carIds[i],
@@ -309,9 +359,12 @@ export function decodeSnapshot(
         isDrifting: (flags & 1) !== 0,
         driftLevel: rawDriftLevel === 2 ? 2 : rawDriftLevel === 1 ? 1 : 0,
         isGrounded: (flags & 2) !== 0,
-        isHeld: (flags & 4) !== 0,
+        isHeld,
+        carryKind,
+        isInvulnerable,
         isBoosting: (flags & 8) !== 0,
-        isStunned: (flags & 16) !== 0,
+        isStunned,
+        stunKind,
         isWrongWay: (flags & 32) !== 0,
         impact: row[10],
         damageMask: row[11],

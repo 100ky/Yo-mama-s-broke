@@ -124,7 +124,11 @@ export abstract class Room {
    * and does without a shadow, which would cost as much as the furniture itself.
    */
   protected addFurniture(near: SceneryBatch, alongWalls?: SceneryBatch): void {
-    const material = new THREE.MeshLambertMaterial({ vertexColors: true });
+    const material = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.62,
+      metalness: 0.05,
+    });
     this.ownedMaterials.push(material);
     for (const tile of near.buildTiles(SCENERY_TILE)) {
       this.addGeometry('room_furniture', tile, material).castShadow = true;
@@ -171,8 +175,17 @@ export abstract class Room {
 
   protected texturedMaterial(
     texture: THREE.Texture,
-  ): THREE.MeshLambertMaterial {
-    return new THREE.MeshLambertMaterial({ map: this.own(texture) });
+    options?: { roughness?: number; metalness?: number; bumpScale?: number },
+  ): THREE.MeshStandardMaterial {
+    const owned = this.own(texture);
+    return new THREE.MeshStandardMaterial({
+      map: owned,
+      roughness: options?.roughness ?? 0.86,
+      metalness: options?.metalness ?? 0.02,
+      ...(options?.bumpScale
+        ? { bumpMap: owned, bumpScale: options.bumpScale }
+        : {}),
+    });
   }
 
   /** How dark it is at a place on the track, from 0 to 1. Toys turn their lamps on. */

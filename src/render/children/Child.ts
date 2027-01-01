@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createPrng } from '../../sim/prng';
 import { ball } from '../toys/shapes';
 import { Arm } from './Arm';
 import {
@@ -114,6 +115,8 @@ export class Child {
   joy = 0.6;
   /** 0 to 1, eyebrows up and the mouth round. */
   surprise = 0;
+  /** Unique phase offset so children never sway, breathe, or wave in lockstep. */
+  readonly phase: number;
 
   private readonly torso: THREE.Bone;
   private readonly head: THREE.Bone;
@@ -124,9 +127,18 @@ export class Child {
   private readonly shins: readonly THREE.Bone[];
   private readonly toTarget = new THREE.Vector3();
   private readonly headTurn = new THREE.Euler(0, 0, 0, 'YXZ');
+  private readonly swayRate: number;
+  private readonly swayAmp: number;
+  private readonly breathRate: number;
+  private readonly nodRate: number;
+  private readonly giggleRate: number;
+  private readonly blinkScale: number;
+  private readonly watchRate: number;
+  private basePosture: Posture = STANDING;
   private yaw = 0;
   private pitch = 0;
-  private blinkIn = 2;
+  private blinkIn: number;
+  private doubleBlinkPending = false;
   private time: number;
 
   constructor(look: ChildLook) {
@@ -134,7 +146,22 @@ export class Child {
     const skin = color(look.skin);
     const bottoms = color(look.bottoms);
     const shirt = look.shirt.map(color);
-    this.time = look.hair % 10;
+    const seed =
+      ((look.hair ^ (look.skin * 3) ^ (look.eyes * 7) ^ (look.bottoms * 11)) >>>
+        0) +
+      (look.hairstyle === 'pigtails' ? 97 : 13) +
+      (look.hasFreckles ? 31 : 0);
+    const prng = createPrng(seed || 1);
+    this.phase = prng.range(0, 25);
+    this.swayRate = prng.range(1.05, 1.75);
+    this.swayAmp = prng.range(0.045, 0.08);
+    this.breathRate = prng.range(1.55, 2.25);
+    this.nodRate = prng.range(0.62, 1.05);
+    this.giggleRate = prng.range(11, 15.5);
+    this.blinkScale = prng.range(0.8, 1.3);
+    this.watchRate = prng.range(5.8, 8.2);
+    this.blinkIn = prng.range(0.6, 3.3);
+    this.time = prng.range(0, 40);
 
     this.torso = puppet.addBone(null, 0, 0, 0, (batch) => {
       const band = TORSO_LENGTH / shirt.length;
@@ -224,9 +251,28 @@ export class Child {
     this.setPosture(STANDING);
   }
 
-  setPosture({ hips, lean, thighs, knees }: Posture): void {
-    this.torso.position.set(0, hips, 0);
-    this.torso.rotation.x = -lean;
+  setPosture(posture: Posture): void {
+    this.basePosture = posture;
+    this.applyTorsoPose();
+    this.thighs.forEach((thigh, i) => {
+      thigh.position.set(i === 0 ? -2 : 2, posture.hips, 0);
+      thigh.rotation.x = posture.thighs;
+      this.shins[i].rotation.x = posture.knees;
+    });
+  }
+
+  private applyTorsoPose(): void {
+    const breath = Math.sin(this.time * this.breathRate) * 0.016;
+    const swayZ =
+      Math.sin(this.time * this.swayRate * 0.72 + this.phase) * 0.02;
+    const swayY = Math.sin(this.time * this.nodRate + this.phase * 0.5) * 0.022;
+    this.torso.position.set(0, this.basePosture.hips, 0);
+    this.torso.rotation.set(
+      -this.basePosture.lean + breath,
+      swayY,
+      swayZ,
+      'YXZ',
+    );
     this.torso.updateMatrix();
     this.head.position.set(0, TORSO_LENGTH, 0).applyMatrix4(this.torso.matrix);
     for (const arm of [this.left, this.right]) {
@@ -234,16 +280,12 @@ export class Child {
         .set(arm === this.left ? -SHOULDER_X : SHOULDER_X, SHOULDER_Y, 0)
         .applyMatrix4(this.torso.matrix);
     }
-    this.thighs.forEach((thigh, i) => {
-      thigh.position.set(i === 0 ? -2 : 2, hips, 0);
-      thigh.rotation.x = thighs;
-      this.shins[i].rotation.x = knees;
-    });
   }
 
   /** Follows the target with the eyes at once and with the head a bit later. */
   watch(target: THREE.Vector3, dt: number): void {
     this.time += dt;
+    this.applyTorsoPose();
     const { toTarget } = this;
     this.mesh.worldToLocal(toTarget.copy(target)).sub(this.head.position);
     toTarget.y -= HEAD_Y;
@@ -251,14 +293,14 @@ export class Child {
     const pitch = Math.atan2(toTarget.y, Math.hypot(toTarget.x, toTarget.z));
 
     const clamp = THREE.MathUtils.clamp;
-    const part = 1 - Math.exp(-7 * dt);
+    const part = 1 - Math.exp(-this.watchRate * dt);
     this.yaw += (clamp(yaw, -MAX_HEAD_TURN, MAX_HEAD_TURN) - this.yaw) * part;
     this.pitch +=
       (clamp(pitch, -MAX_HEAD_PITCH, MAX_HEAD_PITCH) - this.pitch) * part;
     this.headTurn.set(
-      this.pitch * HEAD_PITCH_PART,
+      this.pitch * HEAD_PITCH_PART + Math.sin(this.time * this.nodRate) * 0.025,
       this.yaw,
-      Math.sin(this.time * 1.7) * 0.06,
+      Math.sin(this.time * this.swayRate + this.phase) * this.swayAmp,
     );
     this.head.quaternion.setFromEuler(this.headTurn);
 
@@ -275,13 +317,23 @@ export class Child {
   private animateFace(dt: number): void {
     this.blinkIn -= dt;
     if (this.blinkIn < -0.14) {
-      this.blinkIn = 1.6 + 2.2 * Math.abs(Math.sin(this.time * 7.3));
+      if (this.doubleBlinkPending) {
+        this.doubleBlinkPending = false;
+        this.blinkIn = 0.22;
+      } else {
+        this.blinkIn =
+          (1.7 + 2.4 * Math.abs(Math.sin(this.time * 5.7 + this.phase))) *
+          this.blinkScale;
+        this.doubleBlinkPending =
+          Math.sin(this.time * 13.1 + this.phase) > 0.78;
+      }
     }
     const { surprise } = this;
     const open = this.blinkIn < 0 ? EYES_CLOSED : 1 + surprise * 0.12;
     this.eyes.scale.y += (open - this.eyes.scale.y) * (1 - Math.exp(-45 * dt));
 
-    const giggle = 1 + 0.08 * Math.sin(this.time * 14) * this.joy;
+    const giggle =
+      1 + 0.08 * Math.sin(this.time * this.giggleRate + this.phase) * this.joy;
     this.brows.rotation.x = surprise * 0.09 + this.joy * 0.02;
     const openness =
       (0.2 + 0.7 * this.joy) * giggle * (1 - surprise) + surprise * 0.95;

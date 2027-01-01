@@ -5,6 +5,7 @@ import {
   onlineController,
 } from '../net/OnlineController';
 import { sanitizeNickname } from '../net/protocol';
+import type { OnlineRoomMode } from '../net/roomApi';
 import { TOYS, type ToyKind } from '../sim/racers';
 import { TRACKS } from '../sim/tracks';
 import { getPlayerToy, useGameStore } from '../store/gameStore';
@@ -50,6 +51,7 @@ export function OnlineLobbyModal() {
   const [codeInput, setCodeInput] = useState('');
   const [createIsPublic, setCreateIsPublic] = useState(true);
   const [createAllowUpgrades, setCreateAllowUpgrades] = useState(false);
+  const [createMode, setCreateMode] = useState<OnlineRoomMode>('classic');
   const [copied, setCopied] = useState(false);
   const [isGarageOpen, setIsGarageOpen] = useState(false);
 
@@ -137,6 +139,15 @@ export function OnlineLobbyModal() {
                       {room.code}
                     </span>
                   </h2>
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                      room.mode === 'cup'
+                        ? 'bg-amber-500/25 text-amber-200'
+                        : 'bg-slate-800 text-slate-300'
+                    }`}
+                  >
+                    {room.mode === 'cup' ? '🏆 Šampionát' : 'Klasika'}
+                  </span>
                   <span
                     className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
                       room.allowUpgrades
@@ -327,46 +338,100 @@ export function OnlineLobbyModal() {
             <div className="flex flex-col gap-2 rounded-xl border border-slate-700/80 bg-slate-950/50 p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-bold tracking-wide text-slate-400 uppercase">
-                  Trať (3 kola)
+                  {room.mode === 'cup'
+                    ? 'Šampionát · 4 tratě (po 3 kolech)'
+                    : 'Trať (3 kola)'}
                 </span>
                 {isHost && (
-                  <div className="flex overflow-hidden rounded-lg border border-slate-700 text-[11px] font-bold">
-                    <button
-                      type="button"
-                      aria-pressed={!room.allowUpgrades}
-                      onClick={() =>
-                        void onlineController.updateRoomSettings({
-                          allowUpgrades: false,
-                        })
-                      }
-                      className={`cursor-pointer px-2.5 py-1 ${
-                        !room.allowUpgrades
-                          ? 'bg-emerald-500 text-slate-950'
-                          : 'bg-slate-900 text-slate-300'
-                      }`}
-                    >
-                      Férovka
-                    </button>
-                    <button
-                      type="button"
-                      aria-pressed={room.allowUpgrades}
-                      onClick={() =>
-                        void onlineController.updateRoomSettings({
-                          allowUpgrades: true,
-                        })
-                      }
-                      className={`cursor-pointer px-2.5 py-1 ${
-                        room.allowUpgrades
-                          ? 'bg-amber-400 text-slate-950'
-                          : 'bg-slate-900 text-slate-300'
-                      }`}
-                    >
-                      Vlastní dílna
-                    </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex overflow-hidden rounded-lg border border-slate-700 text-[11px] font-bold">
+                      <button
+                        type="button"
+                        aria-pressed={room.mode === 'classic'}
+                        onClick={() =>
+                          void onlineController.updateRoomSettings({
+                            mode: 'classic',
+                          })
+                        }
+                        className={`cursor-pointer px-2.5 py-1 ${
+                          room.mode === 'classic'
+                            ? 'bg-sky-500 text-slate-950'
+                            : 'bg-slate-900 text-slate-300'
+                        }`}
+                      >
+                        Klasika
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={room.mode === 'cup'}
+                        onClick={() =>
+                          void onlineController.updateRoomSettings({
+                            mode: 'cup',
+                          })
+                        }
+                        className={`cursor-pointer px-2.5 py-1 ${
+                          room.mode === 'cup'
+                            ? 'bg-amber-400 text-slate-950'
+                            : 'bg-slate-900 text-slate-300'
+                        }`}
+                      >
+                        🏆 Šampionát
+                      </button>
+                    </div>
+                    <div className="flex overflow-hidden rounded-lg border border-slate-700 text-[11px] font-bold">
+                      <button
+                        type="button"
+                        aria-pressed={!room.allowUpgrades}
+                        onClick={() =>
+                          void onlineController.updateRoomSettings({
+                            allowUpgrades: false,
+                          })
+                        }
+                        className={`cursor-pointer px-2.5 py-1 ${
+                          !room.allowUpgrades
+                            ? 'bg-emerald-500 text-slate-950'
+                            : 'bg-slate-900 text-slate-300'
+                        }`}
+                      >
+                        Férovka
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={room.allowUpgrades}
+                        onClick={() =>
+                          void onlineController.updateRoomSettings({
+                            allowUpgrades: true,
+                          })
+                        }
+                        className={`cursor-pointer px-2.5 py-1 ${
+                          room.allowUpgrades
+                            ? 'bg-amber-400 text-slate-950'
+                            : 'bg-slate-900 text-slate-300'
+                        }`}
+                      >
+                        Vlastní dílna
+                      </button>
+                    </div>
                   </div>
                 )}
               </div>
-              {isHost ? (
+              {room.mode === 'cup' ? (
+                <div className="flex flex-col gap-1.5">
+                  <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                    {TRACKS.map((track, idx) => (
+                      <div
+                        key={track.id}
+                        className="rounded-lg border border-amber-400/35 bg-amber-500/10 px-2 py-1.5 text-center text-xs font-bold text-amber-200"
+                      >
+                        {idx + 1}. {track.name}
+                      </div>
+                    ))}
+                  </div>
+                  <p className="text-[11px] text-slate-400">
+                    Body 10–6–4–3–2–1 · celkový pohárový bonus až +240 Kč
+                  </p>
+                </div>
+              ) : isHost ? (
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                   {TRACKS.map((track) => (
                     <button
@@ -431,7 +496,9 @@ export function OnlineLobbyModal() {
                       ? `Čekám na hráče (${readyGuestsCount + 1}/${room.players.length})`
                       : isBusy
                         ? 'Spouštím…'
-                        : 'Odstartovat závod'}
+                        : room.mode === 'cup'
+                          ? 'Odstartovat šampionát'
+                          : 'Odstartovat závod'}
                 </button>
               ) : (
                 <div className="flex flex-wrap items-center justify-end gap-2">
@@ -548,6 +615,32 @@ export function OnlineLobbyModal() {
                 <div className="flex overflow-hidden rounded-lg border border-slate-700 text-xs font-bold">
                   <button
                     type="button"
+                    aria-pressed={createMode === 'classic'}
+                    onClick={() => setCreateMode('classic')}
+                    className={`flex-1 cursor-pointer py-1.5 ${
+                      createMode === 'classic'
+                        ? 'bg-sky-500 text-slate-950'
+                        : 'bg-slate-900 text-slate-300'
+                    }`}
+                  >
+                    Klasika
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={createMode === 'cup'}
+                    onClick={() => setCreateMode('cup')}
+                    className={`flex-1 cursor-pointer py-1.5 ${
+                      createMode === 'cup'
+                        ? 'bg-amber-400 text-slate-950'
+                        : 'bg-slate-900 text-slate-300'
+                    }`}
+                  >
+                    🏆 Šampionát
+                  </button>
+                </div>
+                <div className="flex overflow-hidden rounded-lg border border-slate-700 text-xs font-bold">
+                  <button
+                    type="button"
                     aria-pressed={createIsPublic}
                     onClick={() => setCreateIsPublic(true)}
                     className={`flex-1 cursor-pointer py-1.5 ${
@@ -607,6 +700,7 @@ export function OnlineLobbyModal() {
                       upgrades,
                       isPublic: createIsPublic,
                       allowUpgrades: createAllowUpgrades,
+                      mode: createMode,
                       trackId: classicTrackId,
                     })
                   }
@@ -683,7 +777,11 @@ export function OnlineLobbyModal() {
                           {item.hostNick}
                         </span>{' '}
                         <span className="text-slate-400">
-                          · {TRACK_NAME_BY_ID.get(item.trackId) ?? item.trackId}{' '}
+                          ·{' '}
+                          {item.mode === 'cup'
+                            ? '🏆 Šampionát (4 tratě)'
+                            : (TRACK_NAME_BY_ID.get(item.trackId) ??
+                              item.trackId)}{' '}
                           · {item.playerCount}/{item.maxPlayers} ·{' '}
                           {item.allowUpgrades ? 'Dílna' : 'Férovka'}
                         </span>

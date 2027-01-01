@@ -206,7 +206,11 @@ export class LivingRoom extends Room {
     this.addMesh(
       'room_parquet',
       parquet,
-      this.texturedMaterial(createParquetTexture()),
+      this.texturedMaterial(createParquetTexture(), {
+        roughness: 0.36,
+        metalness: 0.04,
+        bumpScale: 0.045,
+      }),
     );
 
     const lino = new SceneryBatch();
@@ -217,7 +221,15 @@ export class LivingRoom extends Room {
       FLOOR_Y,
       (x, z) => [x / 12.8, z / 12.8],
     );
-    this.addMesh('room_lino', lino, this.texturedMaterial(createLinoTexture()));
+    this.addMesh(
+      'room_lino',
+      lino,
+      this.texturedMaterial(createLinoTexture(), {
+        roughness: 0.32,
+        metalness: 0.03,
+        bumpScale: 0.03,
+      }),
+    );
 
     const hallFloor = new SceneryBatch();
     addFloor(
@@ -230,7 +242,11 @@ export class LivingRoom extends Room {
     this.addMesh(
       'room_hall_parquet',
       hallFloor,
-      this.texturedMaterial(createParquetTexture()),
+      this.texturedMaterial(createParquetTexture(), {
+        roughness: 0.36,
+        metalness: 0.04,
+        bumpScale: 0.045,
+      }),
     );
 
     const runner = new SceneryBatch();

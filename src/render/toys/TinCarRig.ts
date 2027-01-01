@@ -76,8 +76,8 @@ export class TinCarRig extends CarVisualRig {
     super(
       new THREE.MeshStandardMaterial({
         vertexColors: true,
-        roughness: 0.32,
-        metalness: 0.18,
+        roughness: 0.25,
+        metalness: 0.36,
       }),
     );
 

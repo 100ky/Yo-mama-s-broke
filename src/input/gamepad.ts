@@ -3,6 +3,7 @@ export interface GamepadSlice {
   steer: number;
   drift: boolean;
   useItem: boolean;
+  reset: boolean;
 }
 
 export interface GamepadLike {
@@ -54,8 +55,9 @@ export function readGamepadSlice(
   const throttle = Math.max(-1, Math.min(1, gas - brake));
   const drift = Boolean(buttons[5]?.pressed || buttons[2]?.pressed);
   const useItem = Boolean(buttons[4]?.pressed || buttons[3]?.pressed);
+  const reset = Boolean(buttons[8]?.pressed || buttons[10]?.pressed);
 
-  return { throttle, steer, drift, useItem };
+  return { throttle, steer, drift, useItem, reset };
 }
 
 /** Returns currently connected gamepads in slot order, or [] when unsupported. */

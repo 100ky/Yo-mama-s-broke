@@ -1,4 +1,8 @@
-import { getBestLapMs, useGameStore } from '../store/gameStore';
+import {
+  getBestLapMs,
+  getLocalPlayerId,
+  useGameStore,
+} from '../store/gameStore';
 import { formatTime } from './formatTime';
 
 interface LapPanelProps {
@@ -10,6 +14,7 @@ export function LapPanel({ player = 1, compact = false }: LapPanelProps) {
   const gameMode = useGameStore((s) => s.gameMode);
   const makeWay = useGameStore((s) => s.makeWay);
   const cup = useGameStore((s) => s.cup);
+  const online = useGameStore((s) => s.online);
   const racers = useGameStore((s) => s.racers);
   const totalLaps = useGameStore((s) => s.track.laps);
   const lap = useGameStore((s) =>
@@ -24,9 +29,11 @@ export function LapPanel({ player = 1, compact = false }: LapPanelProps) {
   const bestLapMs = useGameStore(getBestLapMs);
   const place = useGameStore((s) => (player === 2 ? s.p2Place : s.place));
   const playerId =
-    player === 2
-      ? racers.find((r) => r.id === 'player-2')?.id
-      : racers.find((r) => r.id === 'player')?.id;
+    online !== null
+      ? getLocalPlayerId({ online })
+      : player === 2
+        ? racers.find((r) => r.id === 'player-2')?.id
+        : racers.find((r) => r.id === 'player')?.id;
   const makeWayScore =
     makeWay && playerId ? (makeWay.scores[playerId] ?? 0) : 0;
   const cupScore = cup && playerId ? (cup.scores[playerId] ?? 0) : 0;

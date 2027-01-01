@@ -167,6 +167,70 @@ describe('HostNetworkSession & ClientNetworkSession', () => {
       host.dispose();
     }
   });
+
+  it('broadcasts cup metadata and notifies when all connected humans finish', async () => {
+    const track = createTrack({ ...LIVING_ROOM_TRACK, laps: 1 });
+    const racers = lineUpOnlineRacers([
+      { id: 'p-host', name: 'Host', toy: 'tin-car' },
+      { id: 'p-client', name: 'Klient', toy: 'duck' },
+    ]);
+    const upgrades = racers.map(() => DEFAULT_UPGRADES);
+    const builds = racers.map(() => STANDARD_BUILD);
+    const cupMeta = {
+      raceIndex: 1,
+      totalRaces: 4,
+      trackIds: ['snack', 'aquarium', 'living-room', 'attic'],
+      scores: Object.fromEntries(racers.map((r) => [r.id, 0])),
+    };
+
+    const hostNet = new MockEndpoint('p-host');
+    const clientNet = new MockEndpoint('p-client');
+    hostNet.connect(clientNet);
+
+    let receivedCup: Extract<ReliableMessage, { type: 'race-start' }>['cup'];
+    clientNet.onReliable((_, msg) => {
+      if (msg.type === 'race-start') receivedCup = msg.cup;
+    });
+
+    let finishedCount = 0;
+    const host = new HostNetworkSession({
+      track,
+      trackId: LIVING_ROOM_TRACK.id,
+      racers,
+      racerUpgrades: upgrades,
+      allowUpgrades: false,
+      localPlayerId: 'p-host',
+      seed: 9,
+      builds,
+      transport: hostNet,
+      cup: cupMeta,
+      onAllHumansFinished: () => {
+        finishedCount += 1;
+      },
+    });
+    await host.init();
+    expect(receivedCup).toEqual(cupMeta);
+
+    const hostSlot = racers.findIndex((r) => r.id === 'p-host');
+    const clientSlot = racers.findIndex((r) => r.id === 'p-client');
+
+    try {
+      // Simulate host finishing on the current snapshot right before client disconnects
+      host.step(IDLE);
+      expect(finishedCount).toBe(0);
+      host.getCurrentSnapshot().cars[hostSlot].lapTimesMs = [25_000];
+
+      // Disconnecting the unfinished client unblocks scoring once
+      hostNet.disconnect(clientNet);
+      expect(finishedCount).toBe(1);
+      // Further steps do not fire again
+      host.getCurrentSnapshot().cars[clientSlot].lapTimesMs = [28_000];
+      host.step(IDLE);
+      expect(finishedCount).toBe(1);
+    } finally {
+      host.dispose();
+    }
+  });
 });
 
 describe('computeInterpDelayTicks', () => {

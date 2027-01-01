@@ -154,7 +154,15 @@ export class Kitchen extends Room {
       x / 12.8,
       z / 12.8,
     ]);
-    this.addMesh('room_lino', lino, this.texturedMaterial(createLinoTexture()));
+    this.addMesh(
+      'room_lino',
+      lino,
+      this.texturedMaterial(createLinoTexture(), {
+        roughness: 0.32,
+        metalness: 0.03,
+        bumpScale: 0.03,
+      }),
+    );
 
     const pantryFloor = new SceneryBatch();
     addFloor(
@@ -167,7 +175,11 @@ export class Kitchen extends Room {
     this.addMesh(
       'room_pantry_floor',
       pantryFloor,
-      this.texturedMaterial(createPantryFloorTexture()),
+      this.texturedMaterial(createPantryFloorTexture(), {
+        roughness: 0.52,
+        metalness: 0.04,
+        bumpScale: 0.05,
+      }),
     );
 
     this.addWalls();

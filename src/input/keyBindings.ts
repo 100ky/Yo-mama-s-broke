@@ -1,5 +1,5 @@
 export type ControlAction =
-  'gas' | 'brake' | 'left' | 'right' | 'drift' | 'item';
+  'gas' | 'brake' | 'left' | 'right' | 'drift' | 'item' | 'reset';
 export type KeyBindings = Readonly<Record<ControlAction, string>>;
 export type PlayerId = 1 | 2;
 export type PlayerKeyBindings = readonly [p1: KeyBindings, p2: KeyBindings];
@@ -14,6 +14,7 @@ export const CONTROL_ACTIONS: readonly {
   { action: 'right', label: 'Vpravo' },
   { action: 'drift', label: 'Smyk' },
   { action: 'item', label: 'Zbraň' },
+  { action: 'reset', label: 'Srovnat' },
 ];
 
 export const DEFAULT_KEY_BINDINGS: PlayerKeyBindings = [
@@ -24,6 +25,7 @@ export const DEFAULT_KEY_BINDINGS: PlayerKeyBindings = [
     right: 'ArrowRight',
     drift: 'ShiftRight',
     item: 'Enter',
+    reset: 'Backspace',
   },
   {
     gas: 'KeyW',
@@ -32,6 +34,7 @@ export const DEFAULT_KEY_BINDINGS: PlayerKeyBindings = [
     right: 'KeyD',
     drift: 'Space',
     item: 'KeyE',
+    reset: 'KeyR',
   },
 ];
 
@@ -92,10 +95,17 @@ export function bindKey(
 }
 
 const FALLBACK_ITEM_KEYS = ['Enter', 'KeyE', 'KeyQ', 'ShiftLeft', 'KeyF'];
+const FALLBACK_RESET_KEYS = [
+  'Backspace',
+  'KeyR',
+  'ControlRight',
+  'KeyT',
+  'KeyF',
+];
 
 function readPlayerBindings(
   raw: unknown,
-  defaultItem: string,
+  defaults: KeyBindings,
   usedElsewhere: Set<string>,
 ): KeyBindings | null {
   if (typeof raw !== 'object' || raw === null) return null;
@@ -104,12 +114,21 @@ function readPlayerBindings(
   for (const { action } of CONTROL_ACTIONS) {
     const value = record[action];
     if (action === 'item' && value === undefined) {
-      const candidate = [defaultItem, ...FALLBACK_ITEM_KEYS].find(
+      const candidate = [defaults.item, ...FALLBACK_ITEM_KEYS].find(
         (key) =>
           !usedElsewhere.has(key) && !Object.values(parsed).includes(key),
       );
       if (!candidate) return null;
       parsed.item = candidate;
+      continue;
+    }
+    if (action === 'reset' && value === undefined) {
+      const candidate = [defaults.reset, ...FALLBACK_RESET_KEYS].find(
+        (key) =>
+          !usedElsewhere.has(key) && !Object.values(parsed).includes(key),
+      );
+      if (!candidate) return null;
+      parsed.reset = candidate;
       continue;
     }
     if (typeof value !== 'string' || value.length === 0 || value === 'Escape') {
@@ -120,7 +139,7 @@ function readPlayerBindings(
   return parsed as KeyBindings;
 }
 
-/** Validates persisted keybindings; migrates legacy 5-key saves automatically. */
+/** Validates persisted keybindings; migrates legacy 5- and 6-key saves automatically. */
 export function sanitizeKeyBindings(
   raw: unknown,
 ): PlayerKeyBindings | undefined {
@@ -135,10 +154,11 @@ export function sanitizeKeyBindings(
   collectUsed(raw[0]);
   collectUsed(raw[1]);
 
-  const p1 = readPlayerBindings(raw[0], DEFAULT_KEY_BINDINGS[0].item, used);
+  const p1 = readPlayerBindings(raw[0], DEFAULT_KEY_BINDINGS[0], used);
   if (!p1) return undefined;
   used.add(p1.item);
-  const p2 = readPlayerBindings(raw[1], DEFAULT_KEY_BINDINGS[1].item, used);
+  used.add(p1.reset);
+  const p2 = readPlayerBindings(raw[1], DEFAULT_KEY_BINDINGS[1], used);
   if (!p2) return undefined;
 
   const seen = new Set<string>();
@@ -179,5 +199,5 @@ export function formatBindingsHint(bindings: KeyBindings): string {
     : isWasd
       ? 'WASD'
       : `${formatKeyCode(bindings.gas)}/${formatKeyCode(bindings.left)}/${formatKeyCode(bindings.brake)}/${formatKeyCode(bindings.right)}`;
-  return `${move} · ${formatKeyCode(bindings.drift)} smyk · ${formatKeyCode(bindings.item)} zbraň`;
+  return `${move} · ${formatKeyCode(bindings.drift)} smyk · ${formatKeyCode(bindings.item)} zbraň · ${formatKeyCode(bindings.reset)} srovnat`;
 }

@@ -525,3 +525,131 @@ describe('Lakovna paint finishes and career stats', () => {
     expect(store().stats).toEqual({ races: 1, wins: 1, cupsWon: 0 });
   });
 });
+
+describe('online championship lifecycle', () => {
+  beforeEach(() => {
+    store().resetProgress();
+    useGameStore.setState({
+      stats: { races: 0, wins: 0, cupsWon: 0 },
+      payoutAwardedRaceId: -1,
+    });
+  });
+
+  it('waits for authoritative cup-scored, pays out once, and cleans up on lobby exit', () => {
+    const fakeSession = {
+      init: async () => {},
+      step: () => ({
+        tick: 0,
+        race: { totalLaps: 3, countdownTicks: 0, timeMs: 0 },
+        cars: [],
+        pickups: [],
+        hazards: [],
+        movables: [],
+      }),
+      restart: () => {},
+      getTick: () => 0,
+      getPreviousSnapshot: () => ({
+        tick: 0,
+        race: { totalLaps: 3, countdownTicks: 0, timeMs: 0 },
+        cars: [],
+        pickups: [],
+        hazards: [],
+        movables: [],
+      }),
+      getCurrentSnapshot: () => ({
+        tick: 0,
+        race: { totalLaps: 3, countdownTicks: 0, timeMs: 0 },
+        cars: [],
+        pickups: [],
+        hazards: [],
+        movables: [],
+      }),
+      dispose: () => {},
+    };
+    const racers = [
+      { id: 'p-1', name: 'Pepa', toy: 'tin-car' as const },
+      { id: 'p-2', name: 'Karel', toy: 'duck' as const },
+    ];
+    const upgrades = [
+      { sturdy: 0, spring: 0, wheels: 0 },
+      { sturdy: 0, spring: 0, wheels: 0 },
+    ];
+
+    store().startOnlineRace({
+      roomCode: 'ABCD',
+      playerId: 'p-1',
+      isHost: false,
+      allowUpgrades: false,
+      track: TRACKS[TRACKS.length - 1],
+      racers,
+      racerUpgrades: upgrades,
+      session: fakeSession,
+      cup: {
+        raceIndex: TRACKS.length - 1,
+        totalRaces: TRACKS.length,
+        trackIds: TRACKS.map((t) => t.id),
+        scores: { 'p-1': 30, 'p-2': 18 },
+      },
+    });
+    expect(store().gameMode).toBe('cup');
+    expect(store().cup?.raceIndex).toBe(TRACKS.length - 1);
+
+    // Local finishRace waits without awarding money or incrementing stats
+    store().finishRace([
+      { id: 'p-1', totalMs: 25_000 },
+      { id: 'p-2', totalMs: null },
+    ]);
+    expect(store().money).toBe(0);
+    expect(store().stats.races).toBe(0);
+    expect(store().cup?.lastRace).toEqual([]);
+
+    // Authoritative cup-scored updates scores, payouts (120 + 240 = 360), and cupsWon
+    const payload = {
+      raceIndex: TRACKS.length - 1,
+      standings: [
+        { id: 'p-1', totalMs: 25_000 },
+        { id: 'p-2', totalMs: 27_000 },
+      ],
+      scores: { 'p-1': 40, 'p-2': 24 },
+      lastRace: [
+        {
+          id: 'p-1',
+          place: 1,
+          racePoints: 10,
+          prevScore: 30,
+          newScore: 40,
+        },
+        {
+          id: 'p-2',
+          place: 2,
+          racePoints: 6,
+          prevScore: 18,
+          newScore: 24,
+        },
+      ],
+      cupOrder: ['p-1', 'p-2'],
+      winnerId: 'p-1',
+    };
+    store().applyOnlineCupScore(payload);
+    expect(store().money).toBe(360);
+    expect(store().cup?.racePayout).toBe(120);
+    expect(store().cup?.cupBonus).toBe(240);
+    expect(store().cup?.winnerId).toBe('p-1');
+    expect(store().stats).toEqual({ races: 1, wins: 1, cupsWon: 1 });
+
+    // Duplicate cup-scored and later finishRace calls cannot double-pay or overwrite standings
+    store().applyOnlineCupScore(payload);
+    store().finishRace([
+      { id: 'p-2', totalMs: 24_000 },
+      { id: 'p-1', totalMs: 25_000 },
+    ]);
+    expect(store().money).toBe(360);
+    expect(store().standings[0].id).toBe('p-1');
+
+    // Exiting back to lobby resets cup mode cleanly
+    store().exitOnlineToLobby();
+    expect(store().gameMode).toBe('classic');
+    expect(store().cup).toBeNull();
+    expect(store().online).toBeNull();
+  });
+});

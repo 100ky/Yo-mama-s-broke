@@ -29,6 +29,7 @@ export const DEFAULT_API_UPGRADES: ApiUpgradeLevels = {
 };
 
 export type RoomStatus = 'lobby' | 'racing';
+export type OnlineRoomMode = 'classic' | 'cup';
 
 export interface RoomPlayerRecord {
   id: string;
@@ -56,6 +57,7 @@ export interface RoomRecord {
   hostId: string;
   isPublic: boolean;
   allowUpgrades: boolean;
+  mode: OnlineRoomMode;
   trackId: TrackId;
   status: RoomStatus;
   createdAt: number;
@@ -67,6 +69,7 @@ export interface RoomState {
   hostId: string;
   isPublic: boolean;
   allowUpgrades: boolean;
+  mode: OnlineRoomMode;
   trackId: TrackId;
   status: RoomStatus;
   createdAt: number;
@@ -76,6 +79,7 @@ export interface RoomState {
 export interface RoomSummary {
   code: string;
   hostNick: string;
+  mode: OnlineRoomMode;
   trackId: TrackId;
   playerCount: number;
   maxPlayers: number;
@@ -103,6 +107,10 @@ export function isTrackId(value: unknown): value is TrackId {
   );
 }
 
+export function isOnlineRoomMode(value: unknown): value is OnlineRoomMode {
+  return value === 'classic' || value === 'cup';
+}
+
 function clampUpgrade(value: unknown): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) return 0;
   return Math.max(0, Math.min(MAX_UPGRADE_LEVEL, Math.floor(value)));
@@ -126,6 +134,7 @@ export function toPublicRoom(room: RoomRecord): RoomState {
     hostId: room.hostId,
     isPublic: room.isPublic,
     allowUpgrades: room.allowUpgrades,
+    mode: room.mode ?? 'classic',
     trackId: room.trackId,
     status: room.status,
     createdAt: room.createdAt,

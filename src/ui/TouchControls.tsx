@@ -20,6 +20,7 @@ interface TouchControlsProps {
 export function TouchControls({ inputManager }: TouchControlsProps) {
   const phase = useGameStore((s) => s.phase);
   const heldItem = useGameStore((s) => s.heldItem);
+  const isWrongWay = useGameStore((s) => s.isWrongWay);
   const autoGas = useGameStore((s) => s.autoGas);
   const touchSteerMode = useGameStore((s) => s.touchSteerMode);
   const setTouchSteerMode = useGameStore((s) => s.setTouchSteerMode);
@@ -195,6 +196,19 @@ export function TouchControls({ inputManager }: TouchControlsProps) {
 
   return (
     <div className="touch-pad-safe pointer-events-none absolute inset-x-0 bottom-0 hidden items-end justify-between select-none pointer-coarse:flex">
+      <div className="pointer-events-none absolute inset-x-0 bottom-[calc(max(1.25rem,env(safe-area-inset-bottom))+5.1rem)] flex justify-center">
+        <button
+          type="button"
+          className={`pointer-events-auto min-h-10 touch-none rounded-2xl border px-3.5 text-xs font-bold select-none ${
+            isWrongWay
+              ? 'animate-pulse border-amber-300 bg-rose-600/90 text-white active:bg-rose-500'
+              : 'border-white/20 bg-slate-900/55 text-slate-200/80 active:bg-slate-700/90 active:text-white'
+          }`}
+          {...bindAction('reset')}
+        >
+          ↺ SROVNAT
+        </button>
+      </div>
       {touchSteerMode === 'tilt' ? (
         <>
           <div className="pointer-events-auto flex flex-col items-start gap-2.5">

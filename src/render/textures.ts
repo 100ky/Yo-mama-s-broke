@@ -20,6 +20,17 @@ function createTexture(
   return texture;
 }
 
+/** Linear data texture for roughness and bump maps (no sRGB conversion). */
+function createLinearTexture(
+  width: number,
+  height: number,
+  draw: (ctx: CanvasRenderingContext2D) => void,
+): THREE.CanvasTexture {
+  const texture = createTexture(width, height, draw);
+  texture.colorSpace = THREE.NoColorSpace;
+  return texture;
+}
+
 /**
  * For textures of things that cast a shadow. Three keeps the last one of them in
  * its own material and would upload it again for the next stage; version 0 means
@@ -970,6 +981,89 @@ export function createTinCarTexture(paint: THREE.Color): THREE.CanvasTexture {
       );
       ctx.fill();
     }
+  });
+  texture.wrapS = THREE.ClampToEdgeWrapping;
+  texture.wrapT = THREE.ClampToEdgeWrapping;
+  return texture;
+}
+
+/** Roughness map for the slot-car track: matte plastic, worn grooves, shiny rails. */
+export function createSlotTrackRoughnessTexture(): THREE.CanvasTexture {
+  const size = 512;
+  const prng = createPrng(13);
+  return createLinearTexture(size, size, (ctx) => {
+    ctx.fillStyle = 'rgb(198 198 198)';
+    ctx.fillRect(0, 0, size, size);
+
+    for (let i = 0; i < 900; i += 1) {
+      const shade = Math.floor(prng.range(176, 218));
+      ctx.fillStyle = `rgb(${shade} ${shade} ${shade})`;
+      ctx.fillRect(prng.range(0, size), prng.range(0, size), 3, 3);
+    }
+
+    for (const lane of [0.14, 0.38, 0.62, 0.86]) {
+      const x = lane * size;
+      const wear = ctx.createLinearGradient(x - 36, 0, x + 36, 0);
+      wear.addColorStop(0, 'rgb(128 128 128 / 0)');
+      wear.addColorStop(0.5, 'rgb(128 128 128 / 0.88)');
+      wear.addColorStop(1, 'rgb(128 128 128 / 0)');
+      ctx.fillStyle = wear;
+      ctx.fillRect(x - 36, 0, 72, size);
+    }
+
+    for (const lane of [0.14, 0.38, 0.62, 0.86]) {
+      const x = lane * size;
+      ctx.fillStyle = 'rgb(42 42 42)';
+      ctx.fillRect(x - 8, 0, 16, size);
+      ctx.fillStyle = 'rgb(245 245 245)';
+      ctx.fillRect(x - 3.5, 0, 7, size);
+    }
+
+    ctx.fillStyle = 'rgb(240 240 240)';
+    ctx.fillRect(0, 0, size, 4);
+  });
+}
+
+/** Bump map for the slot-car track: molded grain, raised rails, recessed slots. */
+export function createSlotTrackBumpTexture(): THREE.CanvasTexture {
+  const size = 512;
+  const prng = createPrng(17);
+  return createLinearTexture(size, size, (ctx) => {
+    ctx.fillStyle = '#808080';
+    ctx.fillRect(0, 0, size, size);
+
+    for (let i = 0; i < 1200; i += 1) {
+      const shade = Math.floor(prng.range(110, 146));
+      ctx.fillStyle = `rgb(${shade} ${shade} ${shade})`;
+      ctx.fillRect(prng.range(0, size), prng.range(0, size), 2, 2);
+    }
+
+    for (const lane of [0.14, 0.38, 0.62, 0.86]) {
+      const x = lane * size;
+      ctx.fillStyle = '#b6b6b6';
+      ctx.fillRect(x - 8, 0, 16, size);
+      ctx.fillStyle = '#181818';
+      ctx.fillRect(x - 3.5, 0, 7, size);
+    }
+
+    ctx.fillStyle = '#222222';
+    ctx.fillRect(0, 0, size, 4);
+    ctx.fillStyle = '#a0a0a0';
+    ctx.fillRect(0, 4, size, 2);
+  });
+}
+
+/** Soft oval contact shadow rendered underneath each racing toy. */
+export function createContactShadowTexture(): THREE.CanvasTexture {
+  const size = 64;
+  const texture = createTexture(size, size, (ctx) => {
+    ctx.clearRect(0, 0, size, size);
+    const gradient = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+    gradient.addColorStop(0, 'rgba(20, 12, 6, 0.82)');
+    gradient.addColorStop(0.55, 'rgba(20, 12, 6, 0.38)');
+    gradient.addColorStop(1, 'rgba(20, 12, 6, 0)');
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, size, size);
   });
   texture.wrapS = THREE.ClampToEdgeWrapping;
   texture.wrapT = THREE.ClampToEdgeWrapping;

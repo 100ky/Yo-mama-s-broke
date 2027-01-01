@@ -967,11 +967,324 @@ describe('SimulationWorld', () => {
       expect(minHp).toBeLessThan(brokeBuild.maxHp);
       expect(wasZeroHeld).toBe(true);
       expect(rescuedAfterZero).toBe(true);
-      expect(car.hp).toBe(car.maxHp);
+      expect(car.hp).toBe(Math.round(car.maxHp * 0.8));
       expect(car.damageMask).toBe(0);
     } finally {
       world.dispose();
     }
+  });
+});
+
+describe('combat rework, repair rescue, and quick nudge', () => {
+  it('clears stun during 0-HP rescue and grants post-rescue invulnerability without spinning after landing', async () => {
+    const build = buildFromUpgrades(DEFAULT_UPGRADES);
+    const world = await SimulationWorld.create(
+      track,
+      ['victim', 'attacker'],
+      3,
+      [build, build],
+    );
+    try {
+      skipCountdown(world);
+      const internal = world as unknown as {
+        cars: {
+          hp: number;
+          damageMask: number;
+          stunTicks: number;
+          stunKind: string;
+          body: {
+            translation: () => { x: number; y: number; z: number };
+            setTranslation: (
+              v: { x: number; y: number; z: number },
+              w: boolean,
+            ) => void;
+          };
+        }[];
+      };
+      const [victim, attacker] = internal.cars;
+      const base = attacker.body.translation();
+      victim.body.setTranslation({ x: base.x + 5, y: base.y, z: base.z }, true);
+      victim.hp = 5;
+      // Trigger bomb hit that kills victim AND would normally apply spin stun
+      (internal.cars[1] as unknown as { heldItem: string | null }).heldItem =
+        'bomb';
+      let snap = world.step([
+        { throttle: 0, steer: 0, drift: false },
+        { throttle: 0, steer: 0, drift: false, useItem: true },
+      ]);
+      expect(snap.cars[0].carryKind).toBe('repair');
+      expect(snap.cars[0].isStunned).toBe(false);
+      expect(snap.cars[0].stunKind).toBe('none');
+
+      // Wait until mid-repair restores HP & parts
+      let sawMidRepair = false;
+      while (snap.cars[0].isHeld) {
+        snap = world.step([IDLE, IDLE]);
+        if (snap.cars[0].isHeld && snap.cars[0].hp > 0) {
+          sawMidRepair = true;
+          expect(snap.cars[0].hp).toBe(Math.round(build.maxHp * 0.8));
+          expect(snap.cars[0].damageMask).toBe(0);
+        }
+      }
+      expect(sawMidRepair).toBe(true);
+      expect(snap.cars[0].hp).toBe(Math.round(build.maxHp * 0.8));
+      expect(snap.cars[0].isInvulnerable).toBe(true);
+      expect(snap.cars[0].isStunned).toBe(false);
+
+      // Verify car drives straight without spinning after landing
+      const landYaw = snap.cars[0].yaw;
+      for (let i = 0; i < 20; i += 1) {
+        snap = world.step([FULL_THROTTLE, IDLE]);
+        expect(snap.cars[0].isStunned).toBe(false);
+        expect(Math.abs(snap.cars[0].yaw - landYaw)).toBeLessThan(0.05);
+      }
+    } finally {
+      world.dispose();
+    }
+  });
+
+  it('dazes cars hit by homing-marble without spinning them', async () => {
+    const build = buildFromUpgrades(DEFAULT_UPGRADES);
+    const world = await SimulationWorld.create(
+      track,
+      ['target', 'shooter'],
+      5,
+      [build, build],
+    );
+    try {
+      skipCountdown(world);
+      for (let i = 0; i < 45; i += 1) {
+        world.step([FULL_THROTTLE, IDLE]);
+      }
+      const internal = world as unknown as {
+        cars: {
+          laps: { position: { distance: number; lateral: number } };
+          body: { translation: () => { x: number; y: number; z: number } };
+        }[];
+        hazards: {
+          id: number;
+          kind: string;
+          ownerIndex: number;
+          distance: number;
+          lateral: number;
+          position: { x: number; y: number; z: number };
+          yaw: number;
+          lifeTicks: number;
+          safeTicks: number;
+        }[];
+      };
+      const target = internal.cars[0];
+      const pos = target.body.translation();
+      const before = world.getSnapshot().cars[0];
+      internal.hazards.push({
+        id: 777,
+        kind: 'homing-marble',
+        ownerIndex: 1,
+        distance: target.laps.position.distance,
+        lateral: target.laps.position.lateral,
+        position: { x: pos.x, y: pos.y, z: pos.z },
+        yaw: 0,
+        lifeTicks: 120,
+        safeTicks: 0,
+      });
+
+      let snap = world.step([FULL_THROTTLE, IDLE]);
+      expect(snap.cars[0].isStunned).toBe(true);
+      expect(snap.cars[0].stunKind).toBe('daze');
+      expect(snap.cars[0].speed).toBeLessThan(before.speed);
+      const hitYaw = snap.cars[0].yaw;
+      for (let i = 0; i < 20; i += 1) {
+        snap = world.step([FULL_THROTTLE, IDLE]);
+        expect(Math.abs(snap.cars[0].yaw - hitYaw)).toBeLessThan(0.05);
+      }
+    } finally {
+      world.dispose();
+    }
+  });
+
+  it('bounces cars on lego mine upward without spinning', async () => {
+    const build = buildFromUpgrades(DEFAULT_UPGRADES);
+    const world = await SimulationWorld.create(
+      track,
+      ['target', 'dropper'],
+      6,
+      [build, build],
+    );
+    try {
+      skipCountdown(world);
+      const internal = world as unknown as {
+        cars: {
+          laps: { position: { distance: number; lateral: number } };
+          body: {
+            translation: () => { x: number; y: number; z: number };
+            linvel: () => { x: number; y: number; z: number };
+          };
+        }[];
+        hazards: {
+          id: number;
+          kind: string;
+          ownerIndex: number;
+          distance: number;
+          lateral: number;
+          position: { x: number; y: number; z: number };
+          yaw: number;
+          lifeTicks: number;
+          safeTicks: number;
+        }[];
+      };
+      const target = internal.cars[0];
+      const pos = target.body.translation();
+      const beforeYaw = world.getSnapshot().cars[0].yaw;
+      internal.hazards.push({
+        id: 888,
+        kind: 'lego',
+        ownerIndex: 1,
+        distance: target.laps.position.distance,
+        lateral: target.laps.position.lateral,
+        position: { x: pos.x, y: pos.y, z: pos.z },
+        yaw: 0,
+        lifeTicks: 120,
+        safeTicks: 0,
+      });
+
+      const snap = world.step([IDLE, IDLE]);
+      expect(snap.cars[0].isStunned).toBe(true);
+      expect(snap.cars[0].stunKind).toBe('daze');
+      expect(target.body.linvel().y).toBeGreaterThan(4);
+      expect(Math.abs(snap.cars[0].yaw - beforeYaw)).toBeLessThan(0.05);
+    } finally {
+      world.dispose();
+    }
+  });
+
+  it('gives bomb victims varied spin directions and pushes nearby movable obstacles', async () => {
+    const build = buildFromUpgrades(DEFAULT_UPGRADES);
+    const obstacle = {
+      kind: 'toilet-roll' as const,
+      x: -22,
+      z: 0,
+      halfWidth: 0.7,
+      halfDepth: 0.7,
+      height: 1.5,
+    };
+    const onTrack = createTrack({
+      ...LIVING_ROOM_TRACK,
+      obstacles: [obstacle],
+    });
+    const world = await SimulationWorld.create(
+      onTrack,
+      ['bomber', 'leftCar', 'rightCar'],
+      15,
+      [build, build, build],
+    );
+    try {
+      skipCountdown(world);
+      const internal = world as unknown as {
+        cars: {
+          heldItem: string | null;
+          yaw: number;
+          stunSpinRate: number;
+          body: {
+            translation: () => { x: number; y: number; z: number };
+            setTranslation: (
+              v: { x: number; y: number; z: number },
+              w: boolean,
+            ) => void;
+            setLinvel: (
+              v: { x: number; y: number; z: number },
+              w: boolean,
+            ) => void;
+          };
+        }[];
+        movables: {
+          body: {
+            translation: () => { x: number; y: number; z: number };
+            setTranslation: (
+              v: { x: number; y: number; z: number },
+              w: boolean,
+            ) => void;
+            linvel: () => { x: number; y: number; z: number };
+          };
+        }[];
+      };
+      const [bomber, leftCar, rightCar] = internal.cars;
+      const base = bomber.body.translation();
+      // Place bomber near track centre and rivals clearly on its left & right within road width
+      const startSample = onTrack.samples[0];
+      bomber.body.setTranslation(
+        { x: base.x, y: base.y, z: startSample.z },
+        true,
+      );
+      leftCar.body.setTranslation(
+        { x: base.x, y: base.y, z: startSample.z - 3.5 },
+        true,
+      );
+      leftCar.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+      rightCar.body.setTranslation(
+        { x: base.x, y: base.y, z: startSample.z + 3.5 },
+        true,
+      );
+      rightCar.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+      internal.movables[0].body.setTranslation(
+        { x: base.x - 4, y: 0, z: startSample.z },
+        true,
+      );
+      bomber.heldItem = 'bomb';
+
+      const snap = world.step([
+        { throttle: 0, steer: 0, drift: false, useItem: true },
+        IDLE,
+        IDLE,
+      ]);
+      expect(snap.cars[1].stunKind).toBe('spin');
+      expect(snap.cars[2].stunKind).toBe('spin');
+      expect(Math.sign(leftCar.stunSpinRate)).not.toBe(
+        Math.sign(rightCar.stunSpinRate),
+      );
+      const rollVel = internal.movables[0].body.linvel();
+      expect(Math.hypot(rollVel.x, rollVel.z)).toBeGreaterThan(5);
+    } finally {
+      world.dispose();
+    }
+  });
+
+  it('auto-nudges a car facing backwards for 1.5 s, not while reversing forward, and respects manual reset cooldown', async () => {
+    await withWorld((world) => {
+      skipCountdown(world);
+      const internal = world as unknown as {
+        cars: { yaw: number }[];
+      };
+      // Normal reversing while facing forward must NOT trigger nudge
+      let snap = world.getSnapshot();
+      for (let i = 0; i < 110; i += 1) {
+        snap = world.step([{ throttle: -1, steer: 0, drift: false }]);
+        expect(snap.cars[0].carryKind).toBe('none');
+      }
+
+      // Turning around 180 degrees triggers auto-nudge after ~90 ticks
+      internal.cars[0].yaw += Math.PI;
+      let sawAutoNudge = false;
+      for (let i = 0; i < 105; i += 1) {
+        snap = world.step([IDLE]);
+        if (snap.cars[0].carryKind === 'nudge') {
+          sawAutoNudge = true;
+          break;
+        }
+      }
+      expect(sawAutoNudge).toBe(true);
+      while (snap.cars[0].isHeld) {
+        snap = world.step([IDLE]);
+      }
+
+      // Manual reset triggers immediate nudge, then cooldown blocks immediate repeat
+      snap = world.step([{ ...IDLE, reset: true }]);
+      expect(snap.cars[0].carryKind).toBe('nudge');
+      while (snap.cars[0].isHeld) {
+        snap = world.step([IDLE]);
+      }
+      snap = world.step([{ ...IDLE, reset: true }]);
+      expect(snap.cars[0].carryKind).toBe('none');
+    });
   });
 });
 

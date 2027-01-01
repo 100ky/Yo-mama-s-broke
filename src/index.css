@@ -73,6 +73,31 @@
     animation: count-pop 0.35s ease-out;
   }
 
+  .race-vignette {
+    background: radial-gradient(
+      circle at center,
+      transparent 58%,
+      rgb(15 10 5 / 0.26) 100%
+    );
+  }
+
+  .boost-speed-lines {
+    background: repeating-conic-gradient(
+      from 0deg at 50% 50%,
+      rgb(255 255 255 / 0.22) 0deg 1.4deg,
+      transparent 1.4deg 9deg,
+      rgb(125 211 252 / 0.16) 9deg 10deg,
+      transparent 10deg 18deg
+    );
+    -webkit-mask-image: radial-gradient(
+      circle at center,
+      transparent 48%,
+      black 88%
+    );
+    mask-image: radial-gradient(circle at center, transparent 48%, black 88%);
+    animation: boost-lines-pulse 0.22s ease-in-out infinite alternate;
+  }
+
   /*
    * A poster that gets larger with the screen: everything on it is in em. It is
    * turned a bit, so three of its edges stay out of the screen. The rays come from
@@ -357,5 +382,16 @@
   from {
     transform: rotate(-4deg) scale(2.2);
     opacity: 0;
+  }
+}
+
+@keyframes boost-lines-pulse {
+  from {
+    opacity: 0.55;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0.9;
+    transform: scale(1.04);
   }
 }

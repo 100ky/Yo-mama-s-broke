@@ -13,6 +13,7 @@ import {
 } from './track';
 import {
   type CarInput,
+  type CarryKind,
   type CarSnapshot,
   COUNTDOWN_TICKS,
   countBrokenParts,
@@ -24,6 +25,7 @@ import {
   type PickupKind,
   type PickupSnapshot,
   PLACING_TICKS,
+  type StunKind,
   TICK_MS,
   type Vec3,
   type WorldSnapshot,
@@ -58,6 +60,19 @@ const SINK_DEPTH = 1.8;
 const RESCUE_TICKS = 84;
 /** The rescuing hand arches this high above the straight way back [m]. */
 const RESCUE_LIFT = 8;
+/** Repair pit-stop at 0 HP: quick low lift, fix mid-air, restore 80% HP. */
+const REPAIR_TICKS = 90;
+const REPAIR_LIFT = 3.2;
+const REPAIR_HP_RATIO = 0.8;
+/** Quick side nudge to straighten a car facing the wrong way or manually reset. */
+const NUDGE_TICKS = 30;
+const NUDGE_LIFT = 0.35;
+const NUDGE_EXIT_SPEED = 4.5;
+const POST_RESCUE_INVULN_TICKS = 75;
+const POST_NUDGE_INVULN_TICKS = 45;
+const WRONG_WAY_AUTO_NUDGE_TICKS = 90;
+const WRONG_WAY_COS_THRESHOLD = -0.34;
+const RESET_COOLDOWN_TICKS = 180;
 /** Samples between the edge of the gap and the spot where the car goes on. */
 const RESCUE_RUN_OUT = 4;
 /** Free road that the car needs there to steer around the next obstacle [m]. */
@@ -104,7 +119,12 @@ const START_WINDOW_TICKS = 42;
 const SPRING_BOOST_TICKS = 90;
 const WRENCH_BOOST_TICKS = 60;
 const WRENCH_SHIELD_TICKS = 120;
-const STUN_TICKS = 55;
+const DAZE_TICKS = 60;
+const DAZE_SPEED_SCALE = 0.52;
+const DAZE_TURN_SCALE = 0.85;
+const LEGO_BOUNCE_Y = 8.0;
+const LEGO_PUSH = 5.5;
+const LEGO_DAZE_TICKS = 24;
 const IMPACT_COOLDOWN_TICKS = 36;
 const MAX_IMPACT_WEAR = 0.45;
 const MAX_IMPACT_HP = 11;
@@ -157,6 +177,7 @@ const SCRAPE_SPIN_DECELERATION = 5;
 
 /** Way of a hand that holds a car. */
 interface Carry {
+  kind: Exclude<CarryKind, 'none'>;
   from: Vec3;
   to: Vec3;
   fromYaw: number;
@@ -165,6 +186,7 @@ interface Carry {
   lift: number;
   startTick: number;
   endTick: number;
+  repaired?: boolean;
 }
 
 interface PickupEntity {
@@ -192,6 +214,7 @@ interface HazardEntity {
 /** Something on the road that cars can shove. */
 interface MovableEntity {
   body: RAPIER.RigidBody;
+  mass: number;
   halfWidth: number;
   halfDepth: number;
   /** [m/s²] */
@@ -226,6 +249,12 @@ interface CarEntity {
   boostTicks: number;
   shieldTicks: number;
   stunTicks: number;
+  stunKind: StunKind;
+  stunSpinRate: number;
+  invulnTicks: number;
+  resetCooldownTicks: number;
+  prevReset: boolean;
+  wrongWayTicks: number;
   impactCooldownTicks: number;
   prevUseItem: boolean;
   heldThrottleEarly: boolean;
@@ -393,6 +422,7 @@ export class SimulationWorld {
       const place = { ...obs, index, position, yaw };
       const entity: MovableEntity = {
         body: movable,
+        mass,
         halfWidth,
         halfDepth,
         deceleration: Math.max(SCRAPE_DECELERATION, DRAG / mass),
@@ -649,6 +679,7 @@ export class SimulationWorld {
       bumper,
       build,
       carry: {
+        kind: 'place',
         from: above,
         to: spot,
         fromYaw: yaw,
@@ -672,6 +703,12 @@ export class SimulationWorld {
       boostTicks: 0,
       shieldTicks: 0,
       stunTicks: 0,
+      stunKind: 'none',
+      stunSpinRate: 0,
+      invulnTicks: 0,
+      resetCooldownTicks: 0,
+      prevReset: false,
+      wrongWayTicks: 0,
       impactCooldownTicks: 0,
       prevUseItem: false,
       heldThrottleEarly: false,
@@ -797,22 +834,73 @@ export class SimulationWorld {
   }
 
   /** A hand takes the car and puts it back on the road behind the gap. */
-  private rescueCar(car: CarEntity): void {
+  private rescueCar(car: CarEntity, kind: 'fall' | 'repair' = 'fall'): void {
     const { sample, spot } = this.findRescueSpot(car.laps.position.segment);
+    const isRepair = kind === 'repair';
     car.carry = {
+      kind,
       from: { ...car.body.translation() },
       to: spot,
       fromYaw: car.yaw,
       toYaw: getYaw(sample),
-      lift: RESCUE_LIFT,
+      lift: isRepair ? REPAIR_LIFT : RESCUE_LIFT,
       startTick: this.tick,
-      endTick: this.tick + RESCUE_TICKS,
+      endTick: this.tick + (isRepair ? REPAIR_TICKS : RESCUE_TICKS),
+      repaired: false,
     };
     car.body.setEnabled(false);
     car.isGrounded = false;
     car.isDrifting = false;
     car.driftChargeTicks = 0;
+    car.boostTicks = 0;
+    car.stunTicks = 0;
+    car.stunKind = 'none';
+    car.stunSpinRate = 0;
+    car.wrongWayTicks = 0;
     car.impact = 0;
+  }
+
+  /** A quick hand nudge straightens the car back onto the road facing forward. */
+  private nudgeCar(car: CarEntity): void {
+    const { samples, roadHalfWidth, spacing } = this.track;
+    const { segment, lateral } = car.laps.position;
+    const sample = samples[segment];
+    const edge = Math.max(0, roadHalfWidth - 1.5);
+    const clampedLateral = Math.max(-edge, Math.min(edge, lateral));
+    const useCurrent =
+      sample.hasRoad &&
+      !this.overlapsObstacle(segment * spacing, clampedLateral, 3.0);
+    const target = useCurrent
+      ? { sample, spot: getStandingPoint(sample, clampedLateral) }
+      : this.findRescueSpot(segment);
+
+    car.carry = {
+      kind: 'nudge',
+      from: { ...car.body.translation() },
+      to: target.spot,
+      fromYaw: car.yaw,
+      toYaw: getYaw(target.sample),
+      lift: NUDGE_LIFT,
+      startTick: this.tick,
+      endTick: this.tick + NUDGE_TICKS,
+    };
+    car.body.setEnabled(false);
+    car.isGrounded = false;
+    car.isDrifting = false;
+    car.driftChargeTicks = 0;
+    car.boostTicks = 0;
+    car.stunTicks = 0;
+    car.stunKind = 'none';
+    car.stunSpinRate = 0;
+    car.wrongWayTicks = 0;
+    car.impact = 0;
+  }
+
+  private repairAfterWreck(car: CarEntity): void {
+    car.hp = Math.max(1, Math.round(car.build.maxHp * REPAIR_HP_RATIO));
+    car.damageMask = 0;
+    car.wear = 0;
+    car.impactCooldownTicks = 0;
   }
 
   private carryCar(car: CarEntity, carry: Carry): void {
@@ -826,18 +914,36 @@ export class SimulationWorld {
     const turn = toYaw - fromYaw;
     car.yaw = fromYaw + Math.atan2(Math.sin(turn), Math.cos(turn)) * part;
 
+    if (carry.kind === 'repair' && !carry.repaired && t >= 0.55) {
+      carry.repaired = true;
+      this.repairAfterWreck(car);
+    }
+
     if (this.tick < endTick) return;
     car.carry = null;
     if (car.hp <= 0) {
-      car.hp = car.build.maxHp;
-      car.damageMask = 0;
-      car.wear = 0;
-      car.impactCooldownTicks = 0;
+      this.repairAfterWreck(car);
     }
+    car.stunTicks = 0;
+    car.stunKind = 'none';
+    car.stunSpinRate = 0;
+    car.wrongWayTicks = 0;
     car.isGrounded = true;
     car.normal = UP;
     car.body.setEnabled(true);
-    car.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+    if (carry.kind === 'nudge') {
+      car.invulnTicks = POST_NUDGE_INVULN_TICKS;
+      const forward = getForward(car.yaw, UP);
+      car.body.setLinvel(
+        addScaled({ x: 0, y: 0, z: 0 }, forward, NUDGE_EXIT_SPEED),
+        true,
+      );
+    } else if (carry.kind === 'fall' || carry.kind === 'repair') {
+      car.invulnTicks = POST_RESCUE_INVULN_TICKS;
+      car.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+    } else {
+      car.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+    }
   }
 
   private detachRandomPart(car: CarEntity): void {
@@ -912,7 +1018,14 @@ export class SimulationWorld {
   }
 
   private damageCar(car: CarEntity, amount: number, popParts = 0): void {
-    if (amount <= 0 || car.carry || car.shieldTicks > 0) return;
+    if (
+      amount <= 0 ||
+      car.carry ||
+      car.shieldTicks > 0 ||
+      car.invulnTicks > 0
+    ) {
+      return;
+    }
     car.hp = Math.max(0, car.hp - amount);
     for (let i = 0; i < popParts; i += 1) {
       this.detachRandomPart(car);
@@ -926,7 +1039,7 @@ export class SimulationWorld {
     }
     if (car.hp <= 0) {
       car.damageMask = (1 << PART_BITS) - 1;
-      this.rescueCar(car);
+      this.rescueCar(car, 'repair');
     }
   }
 
@@ -947,6 +1060,7 @@ export class SimulationWorld {
     if (
       car.impact > car.build.impactWearThreshold &&
       car.shieldTicks === 0 &&
+      car.invulnTicks === 0 &&
       car.impactCooldownTicks === 0
     ) {
       const over = car.impact - car.build.impactWearThreshold;
@@ -966,7 +1080,7 @@ export class SimulationWorld {
     }
     if (car.hp <= 0) {
       car.damageMask = (1 << PART_BITS) - 1;
-      this.rescueCar(car);
+      this.rescueCar(car, 'repair');
     }
   }
 
@@ -1017,7 +1131,13 @@ export class SimulationWorld {
       for (let j = 0; j < this.cars.length; j += 1) {
         if (i === j) continue;
         const b = this.cars[j];
-        if (b.carry || b.shieldTicks > 0 || b.stunTicks > 0) continue;
+        if (
+          b.carry ||
+          b.shieldTicks > 0 ||
+          b.invulnTicks > 0 ||
+          b.stunTicks > 0
+        )
+          continue;
         const posB = b.body.translation();
         if (Math.hypot(posA.x - posB.x, posA.z - posB.z) < 2.6) {
           if (b.heldItem === 'shield') {
@@ -1025,7 +1145,19 @@ export class SimulationWorld {
             // Brief grace so the same multi-tick contact doesn't immediately re-hit
             b.shieldTicks = Math.max(b.shieldTicks, 30);
           } else {
-            b.stunTicks = 35;
+            const forwardA = getForward(a.yaw, UP);
+            const dx = posB.x - posA.x;
+            const dz = posB.z - posA.z;
+            const side = forwardA.x * dz - forwardA.z * dx;
+            const spinSign =
+              Math.abs(side) >= 0.1
+                ? Math.sign(side)
+                : this.prng.next() < 0.5
+                  ? 1
+                  : -1;
+            b.stunKind = 'spin';
+            b.stunTicks = 36;
+            b.stunSpinRate = spinSign * (0.2 + this.prng.next() * 0.08);
             this.damageCar(b, 12, 1);
           }
         }
@@ -1116,6 +1248,7 @@ export class SimulationWorld {
       safeTicks: 0,
     });
 
+    const ownerFwd = getForward(owner.yaw, UP);
     for (let i = 0; i < this.cars.length; i += 1) {
       if (i === ownerIndex) continue;
       const other = this.cars[i];
@@ -1126,7 +1259,7 @@ export class SimulationWorld {
       const dy = Math.abs(posB.y - posA.y);
       const dist = Math.hypot(dx, dz);
       if (dist > BOMB_RADIUS || dy > BOMB_MAX_DY) continue;
-      if (other.shieldTicks > 0) continue;
+      if (other.shieldTicks > 0 || other.invulnTicks > 0) continue;
       if (other.heldItem === 'shield') {
         other.heldItem = null;
         continue;
@@ -1144,8 +1277,44 @@ export class SimulationWorld {
         },
         true,
       );
+      const crossY = ownerFwd.x * dirZ - ownerFwd.z * dirX;
+      const spinSign =
+        Math.abs(crossY) >= 0.15
+          ? Math.sign(crossY)
+          : (i + Math.floor(this.prng.next() * 2)) % 2 === 0
+            ? 1
+            : -1;
+      const spinSpeed = 0.18 + this.prng.next() * 0.12;
+      other.stunKind = 'spin';
       other.stunTicks = Math.max(other.stunTicks, BOMB_STUN_TICKS);
+      other.stunSpinRate = spinSign * spinSpeed;
+      other.boostTicks = 0;
+      other.driftChargeTicks = 0;
       this.damageCar(other, BOMB_DAMAGE, 1);
+    }
+
+    for (const movable of this.movables) {
+      const posM = movable.body.translation();
+      const dx = posM.x - posA.x;
+      const dz = posM.z - posA.z;
+      const dy = Math.abs(posM.y - posA.y);
+      const dist = Math.hypot(dx, dz);
+      if (dist > BOMB_RADIUS || dy > BOMB_MAX_DY) continue;
+      const dirX = dist > 1e-3 ? dx / dist : Math.cos(owner.yaw);
+      const dirZ = dist > 1e-3 ? dz / dist : -Math.sin(owner.yaw);
+      const prox = 1 - dist / BOMB_RADIUS;
+      const weightScale = Math.min(1.5, 140 / Math.max(20, movable.mass));
+      const push = (10 + 14 * prox) * weightScale;
+      const vel = movable.body.linvel();
+      movable.body.setLinvel(
+        { x: vel.x + dirX * push, y: 0, z: vel.z + dirZ * push },
+        true,
+      );
+      const spinSign = this.prng.next() < 0.5 ? 1 : -1;
+      movable.body.setAngvel(
+        { x: 0, y: spinSign * (3 + 4 * prox) * weightScale, z: 0 },
+        true,
+      );
     }
   }
 
@@ -1263,18 +1432,42 @@ export class SimulationWorld {
         const dy = Math.abs(pos.y - CAR_RADIUS - (hazard.position.y - 0.4));
         if (dx * dx + dz * dz <= HAZARD_RADIUS * HAZARD_RADIUS && dy <= 2.2) {
           hit = true;
-          if (car.shieldTicks > 0) {
-            // Active wrench invulnerability already protects the car
+          if (car.shieldTicks > 0 || car.invulnTicks > 0) {
+            // Active wrench invulnerability or post-rescue grace protects the car
           } else if (car.heldItem === 'shield') {
             car.heldItem = null;
-          } else {
-            car.stunTicks = STUN_TICKS;
+          } else if (hazard.kind === 'homing-marble') {
+            car.stunKind = 'daze';
+            car.stunTicks = DAZE_TICKS;
+            car.stunSpinRate = 0;
+            car.boostTicks = 0;
+            car.driftChargeTicks = 0;
             const vel = car.body.linvel();
             car.body.setLinvel(
-              { x: vel.x * 0.45, y: vel.y, z: vel.z * 0.45 },
+              { x: vel.x * 0.6, y: vel.y, z: vel.z * 0.6 },
               true,
             );
-            this.damageCar(car, 16, 1);
+            this.damageCar(car, 14, 1);
+          } else {
+            // Lego mine: springy upward bounce without spinning
+            const vel = car.body.linvel();
+            const dist = Math.hypot(dx, dz);
+            const awayX = dist > 1e-3 ? dx / dist : 0;
+            const awayZ = dist > 1e-3 ? dz / dist : 0;
+            car.body.setLinvel(
+              {
+                x: vel.x * 0.55 + awayX * LEGO_PUSH,
+                y: Math.max(vel.y, 0) + LEGO_BOUNCE_Y,
+                z: vel.z * 0.55 + awayZ * LEGO_PUSH,
+              },
+              true,
+            );
+            car.stunKind = 'daze';
+            car.stunTicks = LEGO_DAZE_TICKS;
+            car.stunSpinRate = 0;
+            car.boostTicks = 0;
+            car.driftChargeTicks = 0;
+            this.damageCar(car, 14, 1);
           }
           break;
         }
@@ -1342,7 +1535,24 @@ export class SimulationWorld {
     }
 
     if (car.shieldTicks > 0) car.shieldTicks -= 1;
+    if (car.invulnTicks > 0) car.invulnTicks -= 1;
+    if (car.resetCooldownTicks > 0) car.resetCooldownTicks -= 1;
     if (car.impactCooldownTicks > 0) car.impactCooldownTicks -= 1;
+
+    const resetPressed = Boolean(input.reset);
+    const resetTriggered = resetPressed && !car.prevReset;
+    car.prevReset = resetPressed;
+    if (
+      resetTriggered &&
+      isRaceRunning &&
+      !car.carry &&
+      car.resetCooldownTicks === 0 &&
+      !car.laps.isFinished
+    ) {
+      car.resetCooldownTicks = RESET_COOLDOWN_TICKS;
+      this.nudgeCar(car);
+      return;
+    }
 
     if (useTriggered && isRaceRunning && car.heldItem && car.stunTicks === 0) {
       const ownerIndex = this.cars.indexOf(car);
@@ -1363,18 +1573,27 @@ export class SimulationWorld {
     let lateralSpeed = dot(vel, cross(forward, car.normal));
 
     const broken = countBrokenParts(car.damageMask);
-    const normalMax = Math.max(
+    const baseNormalMax = Math.max(
       19,
       car.build.maxSpeed - broken * car.build.partSpeedPenalty,
     );
 
-    if (car.stunTicks > 0) {
+    if (car.stunTicks > 0 && car.stunKind === 'spin') {
       car.stunTicks -= 1;
       car.isDrifting = false;
       car.driftChargeTicks = 0;
+      if (car.stunTicks > 10) {
+        car.yaw += car.stunSpinRate;
+      } else {
+        const trackYaw = getYaw(this.track.samples[car.laps.position.segment]);
+        const delta = Math.atan2(
+          Math.sin(trackYaw - car.yaw),
+          Math.cos(trackYaw - car.yaw),
+        );
+        car.yaw += delta * 0.24;
+      }
+      forward = getForward(car.yaw, car.normal);
       if (car.isGrounded) {
-        car.yaw += 0.24;
-        forward = getForward(car.yaw, car.normal);
         forwardSpeed *= 0.92;
         lateralSpeed *= 0.85;
         const along = addScaled({ x: 0, y: 0, z: 0 }, forward, forwardSpeed);
@@ -1386,12 +1605,54 @@ export class SimulationWorld {
         );
         car.body.setLinvel({ ...next, y: this.stickToRoad(car, next) }, true);
       }
+      if (car.stunTicks === 0) {
+        car.stunKind = 'none';
+        car.stunSpinRate = 0;
+      }
       this.orientBumper(car, forward);
       return;
     }
 
+    let isDazed = false;
+    if (car.stunTicks > 0 && car.stunKind === 'daze') {
+      isDazed = true;
+      car.stunTicks -= 1;
+      car.boostTicks = 0;
+      car.driftChargeTicks = 0;
+      if (car.stunTicks === 0) {
+        car.stunKind = 'none';
+      }
+    }
+
     if (
       isRaceRunning &&
+      car.isGrounded &&
+      !car.carry &&
+      car.stunTicks === 0 &&
+      !car.laps.isFinished
+    ) {
+      const sample = this.track.samples[car.laps.position.segment];
+      const headingDot = forward.x * sample.dirX + forward.z * sample.dirZ;
+      if (headingDot < WRONG_WAY_COS_THRESHOLD || car.laps.isWrongWay) {
+        car.wrongWayTicks += 1;
+        if (car.wrongWayTicks >= WRONG_WAY_AUTO_NUDGE_TICKS) {
+          this.nudgeCar(car);
+          return;
+        }
+      } else if (headingDot >= -0.15 && !car.laps.isWrongWay) {
+        car.wrongWayTicks = 0;
+      }
+    } else {
+      car.wrongWayTicks = 0;
+    }
+
+    const normalMax = isDazed
+      ? baseNormalMax * DAZE_SPEED_SCALE
+      : baseNormalMax;
+
+    if (
+      isRaceRunning &&
+      !isDazed &&
       car.isGrounded &&
       forwardSpeed >= 12 &&
       this.isOnBoostPad(car)
@@ -1403,7 +1664,7 @@ export class SimulationWorld {
     }
 
     const canDrift =
-      input.drift && car.isGrounded && Math.abs(forwardSpeed) > 6;
+      !isDazed && input.drift && car.isGrounded && Math.abs(forwardSpeed) > 6;
     car.isDrifting = canDrift;
 
     if (isRaceRunning && canDrift && forwardSpeed > 8 && clampedThrottle >= 0) {
@@ -1441,9 +1702,10 @@ export class SimulationWorld {
     if (car.isGrounded) {
       const speedFactor = Math.min(1, Math.abs(forwardSpeed) / 7);
       const directionSign = forwardSpeed >= -0.5 ? 1 : -1;
-      const turnRate = canDrift
-        ? car.build.turnRate * DRIFT_TURN_BONUS
-        : car.build.turnRate;
+      const turnRate =
+        (canDrift
+          ? car.build.turnRate * DRIFT_TURN_BONUS
+          : car.build.turnRate) * (isDazed ? DAZE_TURN_SCALE : 1);
       const onSlick = this.isOnSlick(car);
       const wobble =
         (broken >= 3 ? Math.sin(this.tick * 0.25) * 0.08 * (broken - 2) : 0) +
@@ -1578,6 +1840,8 @@ export class SimulationWorld {
         driftLevel: car.isDrifting ? getDriftLevel(car.driftChargeTicks) : 0,
         isGrounded: car.isGrounded,
         isHeld: car.carry !== null,
+        carryKind: car.carry ? car.carry.kind : 'none',
+        isInvulnerable: car.invulnTicks > 0,
         impact: car.impact,
         damageMask: car.damageMask,
         hp: Math.ceil(car.hp),
@@ -1585,6 +1849,7 @@ export class SimulationWorld {
         heldItem: car.heldItem,
         isBoosting: car.boostTicks > 0,
         isStunned: car.stunTicks > 0,
+        stunKind: car.stunTicks > 0 ? car.stunKind : 'none',
         wear: car.wear,
         progress: car.laps.progress,
         lateral: car.laps.position.lateral,

@@ -58,7 +58,11 @@ export class SteamEngineRig extends CarVisualRig {
 
   constructor() {
     super(
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4 }),
+      new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 0.34,
+        metalness: 0.14,
+      }),
     );
 
     const engine = this.buildGeometry((batch) => {

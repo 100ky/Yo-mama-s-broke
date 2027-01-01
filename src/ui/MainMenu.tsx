@@ -81,6 +81,7 @@ export function MainMenu({ onStart, onOpenOnline }: MainMenuProps) {
   const upgrades = useGameStore((s) => s.upgrades);
   const p2Upgrades = useGameStore((s) => s.p2Upgrades);
   const setPlayerCount = useGameStore((s) => s.setPlayerCount);
+  const setLastPickedPlayer = useGameStore((s) => s.setLastPickedPlayer);
   const setGameMode = useGameStore((s) => s.setGameMode);
   const setMakeWayTargetScore = useGameStore((s) => s.setMakeWayTargetScore);
   const pickToy = useGameStore((s) => s.pickToy);
@@ -170,18 +171,23 @@ export function MainMenu({ onStart, onOpenOnline }: MainMenuProps) {
     }
   };
 
+  const selectPicker = (player: 1 | 2) => {
+    setActivePicker(player);
+    setLastPickedPlayer(player);
+  };
+
   const handleToyPick = (kind: ToyKind) => {
     if (playerCount === 1) {
       pickToy(kind);
       return;
     }
     if (kind === pickedToy) {
-      setActivePicker(1);
+      selectPicker(1);
       pickToy(kind);
       return;
     }
     if (kind === secondToy) {
-      setActivePicker(2);
+      selectPicker(2);
       pickSecondToy(kind);
       return;
     }
@@ -322,7 +328,7 @@ export function MainMenu({ onStart, onOpenOnline }: MainMenuProps) {
                 <button
                   type="button"
                   aria-pressed={activePicker === 1}
-                  onClick={() => setActivePicker(1)}
+                  onClick={() => selectPicker(1)}
                   className={`cursor-pointer px-[0.65em] py-[0.18em] transition-colors ${
                     activePicker === 1
                       ? 'bg-crayon text-white'
@@ -334,7 +340,7 @@ export function MainMenu({ onStart, onOpenOnline }: MainMenuProps) {
                 <button
                   type="button"
                   aria-pressed={activePicker === 2}
-                  onClick={() => setActivePicker(2)}
+                  onClick={() => selectPicker(2)}
                   className={`cursor-pointer px-[0.65em] py-[0.18em] transition-colors ${
                     activePicker === 2
                       ? 'bg-blue-700 text-white'
@@ -505,7 +511,7 @@ export function MainMenu({ onStart, onOpenOnline }: MainMenuProps) {
                 aria-pressed={playerCount === 2}
                 onClick={() => {
                   setPlayerCount(2);
-                  setActivePicker(2);
+                  setActivePicker(1);
                 }}
                 className={`cursor-pointer px-[0.85em] py-[0.35em] transition-colors ${
                   playerCount === 2

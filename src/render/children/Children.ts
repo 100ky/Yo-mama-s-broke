@@ -10,10 +10,13 @@ import type { CarVisualRig } from '../CarVisualRig';
 import type { KeepOutZone } from '../rooms/Room';
 import {
   type Arm,
-  type Grip,
+  FLAT_HAND,
   HOLDING_HAND,
   OPEN_HAND,
+  PETTING_HAND,
   PINCHING_HAND,
+  POINTING_HAND,
+  RELEASE_HAND,
 } from './Arm';
 import {
   BOY,
@@ -83,11 +86,9 @@ const POSTURES: Record<Lookout['posture'], Posture> = {
 };
 /** Up on the knees with joy. */
 const CHEERING: Posture = { ...KNEELING, hips: 8, lean: 0.1 };
-const FLAT_HAND: Grip = { knuckles: 0, fingertips: 0, thumb: 0 };
 
-/** In the menu they kneel next to each other behind the toy on a palm. */
+/** In the menu the active child kneels behind the toy on one palm. */
 const SHOWING: Posture = { ...KNEELING, hips: 7, lean: 0.3 };
-const CURIOUS: Posture = { ...SHOWING, lean: 0.42 };
 /** Height of that toy above the road [m]. */
 const SHOW_HEIGHT = 17;
 /** The palm gets another toy this much lower, out of the picture [m]. */
@@ -108,13 +109,13 @@ const TURNS = 3;
 /** Ticks of one turn of the key, as long as its sound. */
 const TURN_TICKS = WINDING_TICKS / TURNS;
 /** A wrist can turn this far to either side [rad]. */
-const WRIST_TURN = 1.1;
+const WRIST_TURN = 0.88;
 /**
  * What a pinching hand holds, as seen from its wrist: how far it is [m] and at
  * what angle from the straight fingers [rad].
  */
-const PINCH_REACH = 3.5;
-const PINCH_ANGLE = 0.5;
+const PINCH_REACH = 3.25;
+const PINCH_ANGLE = 0.44;
 /** The children kneel this far from the centreline during the start [m]. */
 const START_LATERAL = 14.2;
 /** Two children have hands for this many toys at the back of the grid. */
@@ -151,6 +152,7 @@ export class Children {
   private readonly track: Track;
   private readonly rigs: readonly CarVisualRig[];
   private readonly lookouts: readonly Lookout[];
+  private readonly keepOut: readonly KeepOutZone[];
   private readonly playerIndices: readonly number[];
   private readonly watchers: readonly Watcher[];
   private readonly helpers: readonly Helper[];
@@ -170,6 +172,7 @@ export class Children {
   private readonly showRight = new THREE.Vector3();
   private readonly showSpot = new THREE.Vector3();
   private shown: CarVisualRig | null = null;
+  private shownPlayer: 1 | 2 = 1;
   /** 0 out of the picture, 1 up. */
   private showLift = 0;
   private showLiftSpeed = 0;
@@ -200,6 +203,7 @@ export class Children {
     this.track = track;
     this.rigs = rigs;
     this.lookouts = lookouts;
+    this.keepOut = keepOut;
     this.playerIndices =
       typeof playerIndices === 'number' ? [playerIndices] : playerIndices;
     this.isDecided = lookouts.map(() => false);
@@ -265,6 +269,7 @@ export class Children {
   /** Back to the grid before a new race. */
   reset(): void {
     this.shown = null;
+    this.shownPlayer = 1;
     this.isAtStart = true;
     this.isDecided.fill(false);
     this.watchers.forEach((watcher, i) => {
@@ -288,14 +293,75 @@ export class Children {
     }
   }
 
+  private isClearForKneeling(
+    x: number,
+    y: number,
+    z: number,
+    faceX: number,
+    faceZ: number,
+  ): boolean {
+    const { samples, roadHalfWidth } = this.track;
+    const hipMin = roadHalfWidth + 6.8;
+    const kneeMin = roadHalfWidth + 2.0;
+    const kneeX = x + faceX * 5.2;
+    const kneeZ = z + faceZ * 5.2;
+    for (let i = 0; i < samples.length; i += 1) {
+      const sample = samples[i];
+      if (!sample.hasRoad || Math.abs(y - sample.y) >= 10) continue;
+      if (Math.hypot(x - sample.x, z - sample.z) < hipMin) return false;
+      if (Math.hypot(kneeX - sample.x, kneeZ - sample.z) < kneeMin)
+        return false;
+    }
+    for (let i = 0; i < this.keepOut.length; i += 1) {
+      const zone = this.keepOut[i];
+      if (
+        x > zone.x[0] - 1.5 &&
+        x < zone.x[1] + 1.5 &&
+        z > zone.z[0] - 1.5 &&
+        z < zone.z[1] + 1.5
+      ) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   private kneelAtStart(
     { child, side }: Pick<Watcher, 'child' | 'side'>,
     behind: number,
   ): void {
     const line = this.track.samples[0];
-    const { x, y, z } = offsetFromCentre(line, side * START_LATERAL);
-    child.mesh.position.set(x - line.dirX * behind, y, z - line.dirZ * behind);
-    child.mesh.rotation.y = Math.atan2(-line.dirZ * side, line.dirX * side);
+    const faceX = line.dirZ * side;
+    const faceZ = -line.dirX * side;
+    const rightX = -line.dirZ;
+    const rightZ = line.dirX;
+
+    const base = offsetFromCentre(line, side * START_LATERAL);
+    let chosenX = base.x - line.dirX * behind;
+    let chosenZ = base.z - line.dirZ * behind;
+    const baseY = base.y;
+
+    if (!this.isClearForKneeling(chosenX, baseY, chosenZ, faceX, faceZ)) {
+      const dBehinds = [0, -2, -4, -6, 2, 4, -8, 6];
+      const dLats = [0, 1.5, 3.0, 4.5, -1.0];
+      let bestCost = Number.POSITIVE_INFINITY;
+      for (const db of dBehinds) {
+        for (const dl of dLats) {
+          const cx = chosenX - line.dirX * db + rightX * side * dl;
+          const cz = chosenZ - line.dirZ * db + rightZ * side * dl;
+          if (!this.isClearForKneeling(cx, baseY, cz, faceX, faceZ)) continue;
+          const cost = Math.abs(db) + Math.abs(dl) * 1.4;
+          if (cost < bestCost) {
+            bestCost = cost;
+            chosenX = cx;
+            chosenZ = cz;
+          }
+        }
+      }
+    }
+
+    child.mesh.position.set(chosenX, baseY, chosenZ);
+    child.mesh.rotation.y = Math.atan2(-faceX, -faceZ);
     child.mesh.visible = true;
     child.mesh.castShadow = true;
     child.surprise = 0;
@@ -318,71 +384,96 @@ export class Children {
       this.watchRace(snapshot, dt);
     }
     for (let i = 0; i < this.rescuers.length; i += 1) {
-      const isRescue = cars[i].isHeld && race.countdownTicks === 0;
-      this.rescuers[i].update(this.rigs[i], isRescue, dt);
+      const carryKind = race.countdownTicks === 0 ? cars[i].carryKind : 'none';
+      this.rescuers[i].update(this.rigs[i], carryKind, dt);
     }
   }
 
   // --- The menu --------------------------------------------------------------
 
-  /** The girl holds the picked player's toy on her palm and both look at it. */
+  /** The girl shows Player 1's toy, the boy shows Player 2's — one at a time. */
   present(
     car: CarSnapshot,
     dt: number,
     shownIndex = this.playerIndices[0],
+    shownPlayer: 1 | 2 = 1,
   ): void {
     this.time += dt;
     const [boy, girl] = this.watchers;
     const rig = this.rigs[shownIndex];
     if (!this.shown) {
-      for (const { child } of this.helpers) {
-        child.mesh.visible = false;
-      }
-      this.gather(boy.child, -17, 5.5, CURIOUS, -0.35);
-      this.gather(girl.child, -15, -4.5, SHOWING, 0);
-      this.takeToy(rig);
+      this.showPresenter(shownPlayer, rig);
       this.showLift = 0;
       this.showLiftSpeed = 0;
     }
 
-    // Another toy comes after the old one has left the picture
-    const goal = this.shown === rig ? 1 : 0;
+    // Another toy or presenter enters only after the previous one dips away
+    const goal = this.shown === rig && this.shownPlayer === shownPlayer ? 1 : 0;
     this.showLiftSpeed +=
       ((goal - this.showLift) * SHOW_STIFFNESS -
         this.showLiftSpeed * SHOW_DAMPING) *
       dt;
     this.showLift += this.showLiftSpeed * dt;
-    if (goal === 0 && this.showLift < 0.05) this.takeToy(rig);
+    if (goal === 0 && this.showLift < 0.05) {
+      this.showPresenter(shownPlayer, rig);
+    }
+
+    const isGirl = this.shownPlayer === 1;
+    const presenter = isGirl ? girl.child : boy.child;
+    const holdArm = isGirl ? presenter.left : presenter.right;
+    const freeArm = isGirl ? presenter.right : presenter.left;
+
+    presenter.joy = 0.8;
+    presenter.surprise *= Math.exp(-SURPRISE_RATE * 0.4 * dt);
+    this.watchToy(presenter, shownIndex, dt);
 
     const { wrist, fingers, back, showFront, showRight, showSpot } = this;
-    const { left: arm } = girl.child;
-    const breath = Math.sin(this.time * 1.9) * 0.1;
+    const breath = Math.sin(this.time * 1.9 + presenter.phase) * 0.1;
     this.showTime += dt;
     wrist.copy(showSpot);
     wrist.y -= SHOW_DROP * (1 - this.showLift) - breath;
     this.shown?.show(
       wrist,
       Math.atan2(-showFront.x, -showFront.z) +
-        SHOW_ANGLE -
+        (isGirl ? SHOW_ANGLE : -SHOW_ANGLE) -
         SHOW_TURN * Math.sin(this.showTime * 0.7),
       this.showTime * SHOW_SPEED,
       car,
       dt,
     );
 
-    fingers.copy(showFront).addScaledVector(showRight, 0.25).normalize();
+    fingers
+      .copy(showFront)
+      .addScaledVector(showRight, isGirl ? 0.22 : -0.22)
+      .normalize();
     wrist.addScaledVector(fingers, -PALM_REACH).y -= PALM_THICKNESS;
     back.copy(WORLD_UP).negate();
-    arm.elbowHint.set(-0.6, -1, 0.3);
-    arm.bendFingers(FLAT_HAND);
-    this.placeHand(girl.child, arm, 1);
-    arm.solve();
+    holdArm.elbowHint.set(isGirl ? -0.62 : 0.62, -0.88, 0.42);
+    holdArm.bendFingers(FLAT_HAND);
+    this.placeHand(presenter, holdArm, 1);
+    holdArm.solve();
 
-    for (const { child } of this.watchers) {
-      child.joy = 0.8;
-      child.surprise *= Math.exp(-SURPRISE_RATE * 0.4 * dt);
-      this.watchToy(child, shownIndex, dt);
+    this.rest(presenter, freeArm, ON_THE_KNEE);
+    this.placeHand(presenter, freeArm, 1);
+    freeArm.solve();
+  }
+
+  private showPresenter(player: 1 | 2, rig: CarVisualRig): void {
+    const [boy, girl] = this.watchers;
+    this.shownPlayer = player;
+    for (const { child } of this.helpers) {
+      child.mesh.visible = false;
     }
+    if (player === 1) {
+      boy.child.mesh.visible = false;
+      girl.child.mesh.visible = true;
+      this.gather(girl.child, -14.8, -3.2, SHOWING, 0.06);
+    } else {
+      girl.child.mesh.visible = false;
+      boy.child.mesh.visible = true;
+      this.gather(boy.child, -14.8, 3.2, SHOWING, -0.06);
+    }
+    this.takeToy(rig);
   }
 
   /** Children take their places in the picture. */
@@ -473,7 +564,8 @@ export class Children {
     dt: number,
   ): void {
     const rig = this.rigs[slot];
-    arm.elbowHint.copy(ELBOW_BACK);
+    const armSide = arm === child.left ? -1 : 1;
+    arm.elbowHint.set(armSide * 0.55, 0.22, 0.82);
     if (race.countdownTicks === 0) {
       this.cheer(child, arm, dt);
     } else if (cars[slot].isHeld) {
@@ -532,19 +624,19 @@ export class Children {
 
     if (rig.starterKind === 'switch') {
       rig.windUp = turn >= 2 ? 1 : 0;
-      const tapLift = turn >= 2 ? 0.35 : Math.sin(played * Math.PI) * 0.25;
+      const tapLift = turn >= 2 ? 0.28 : Math.sin(played * Math.PI) * 0.22;
       rig.starter
         .getWorldPosition(this.wrist)
         .addScaledVector(this.forward, -0.5)
         .addScaledVector(this.up, tapLift)
-        .addScaledVector(reach, -PINCH_REACH * 0.95);
+        .addScaledVector(reach, -PINCH_REACH * 0.92);
       back.copy(this.up).projectOnPlane(reach).normalize();
       this.fingers
         .copy(reach)
         .multiplyScalar(Math.cos(PINCH_ANGLE))
         .addScaledVector(back, Math.sin(PINCH_ANGLE));
       this.placeHand(child, arm, approach(HAND_RATE, dt));
-      arm.bendFingers(turn >= 2 ? PINCHING_HAND : OPEN_HAND);
+      arm.bendFingers(POINTING_HAND);
       return;
     }
 
@@ -561,7 +653,7 @@ export class Children {
         .addScaledVector(this.right, -side * 0.5);
       back.copy(this.up);
       this.placeHand(child, arm, approach(HAND_RATE, dt));
-      arm.bendFingers(OPEN_HAND);
+      arm.bendFingers(PETTING_HAND);
       return;
     }
 
@@ -580,16 +672,18 @@ export class Children {
         .addScaledVector(this.up, -0.2);
       back.copy(this.up);
       this.placeHand(child, arm, approach(HAND_RATE, dt));
-      arm.bendFingers(FLAT_HAND);
+      arm.bendFingers(PETTING_HAND);
       return;
     }
 
     rig.windUp = 2 * WRIST_TURN * (Math.max(0, turn) + turning);
+    const isLoose = returning > 0 && returning < 1;
+    const releasePull = isLoose ? Math.sin(returning * Math.PI) * 0.55 : 0;
     // From behind, above and the side, so that players see their toy
     rig.starter
       .getWorldPosition(this.wrist)
       .addScaledVector(this.forward, -0.45)
-      .addScaledVector(reach, -PINCH_REACH);
+      .addScaledVector(reach, -(PINCH_REACH + releasePull));
     // The hand turns around the line from the wrist to what the fingers pinch
     back
       .copy(this.up)
@@ -606,8 +700,7 @@ export class Children {
       .multiplyScalar(Math.cos(PINCH_ANGLE))
       .addScaledVector(back, Math.sin(PINCH_ANGLE));
     this.placeHand(child, arm, approach(HAND_RATE, dt));
-    const isLoose = returning > 0 && returning < 1;
-    arm.bendFingers(isLoose ? OPEN_HAND : PINCHING_HAND);
+    arm.bendFingers(isLoose ? RELEASE_HAND : PINCHING_HAND);
   }
 
   private cheer(child: Child, arm: Arm, dt: number): void {
@@ -750,7 +843,9 @@ export class Children {
   private raiseHand(child: Child, arm: Arm): void {
     const side = arm === child.left ? -1 : 1;
     arm.elbowHint.copy(ELBOW_BACK);
-    const wave = Math.sin(this.time * 17 + side);
+    const wave = Math.sin(
+      this.time * (14.5 + (child.phase % 3.5)) + child.phase + side * 0.6,
+    );
     const { quaternion } = child.mesh;
     this.wrist.copy(arm.shoulder);
     this.wrist.x += side * (3 + wave * 0.5);

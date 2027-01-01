@@ -107,7 +107,11 @@ export class Attic extends Room {
     this.addMesh(
       'room_attic_floor',
       floor,
-      this.texturedMaterial(createAtticFloorTexture()),
+      this.texturedMaterial(createAtticFloorTexture(), {
+        roughness: 0.58,
+        metalness: 0.02,
+        bumpScale: 0.06,
+      }),
     );
 
     this.addWallsAndBeams();

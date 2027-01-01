@@ -30,7 +30,41 @@ const GHOST_DISTANCE = 3.6;
 const SOLID_DISTANCE = 5.4;
 const GHOST_OPACITY = 0.2;
 /** Farther from the camera nobody would notice the shadow of a toy [m]. */
-const SHADOW_DISTANCE = 38;
+const SHADOW_DISTANCE = 64;
+/** Arcade visual slip angle when sliding through a drift [rad]. */
+const DRIFT_SLIP_YAW = 0.24;
+const DRIFT_HOP_DURATION = 0.18;
+const DRIFT_HOP_HEIGHT = 0.19;
+const DAZE_STAR_COUNT = 4;
+const DAZE_RING_RADIUS = 0.82;
+
+function createDazeRingGeometry(): THREE.BufferGeometry {
+  const batch = new SceneryBatch();
+  const gold = new THREE.Color(0xfacc15);
+  const bright = new THREE.Color(0xfef08a);
+  for (let i = 0; i < DAZE_STAR_COUNT; i += 1) {
+    const angle = (i / DAZE_STAR_COUNT) * Math.PI * 2;
+    const x = Math.cos(angle) * DAZE_RING_RADIUS;
+    const z = Math.sin(angle) * DAZE_RING_RADIUS;
+    const tint = i % 2 === 0 ? gold : bright;
+    // Two crossed thin diamonds form a lightweight 4-point star
+    batch.addGeometry(
+      new THREE.OctahedronGeometry(0.18, 0)
+        .scale(1.5, 0.35, 0.45)
+        .rotateY(angle)
+        .translate(x, 0, z),
+      tint,
+    );
+    batch.addGeometry(
+      new THREE.OctahedronGeometry(0.18, 0)
+        .scale(0.45, 0.35, 1.5)
+        .rotateY(angle)
+        .translate(x, 0, z),
+      tint,
+    );
+  }
+  return batch.build();
+}
 
 /**
  * Racing toy that follows one simulated car. Subclasses put the parts together
@@ -65,6 +99,10 @@ export abstract class CarVisualRig {
   private lastPaintId: PaintFinishId = DEFAULT_PAINT;
   private lastDamageMask = 0;
   private rattleTime = 0;
+  private isInvulnerable = false;
+  private driftSlipYaw = 0;
+  private driftHopTime = 0;
+  private wasDrifting = false;
   private readonly debrisVelocity: Vec3 = { x: 0, y: 0, z: 0 };
   private readonly material: THREE.MeshStandardMaterial;
   private readonly baseMetalness: number;
@@ -89,7 +127,13 @@ export abstract class CarVisualRig {
     fog: false,
   });
   private readonly shieldBubble: THREE.Mesh;
+  private readonly dazeRing: THREE.Mesh;
+  private readonly dazeMaterial = new THREE.MeshBasicMaterial({
+    vertexColors: true,
+    fog: false,
+  });
   private readonly ownedGeometries: THREE.BufferGeometry[] = [];
+  private readonly visualForward = new THREE.Vector3();
   private readonly nextUp = new THREE.Vector3();
   private readonly right = new THREE.Vector3();
   private readonly back = new THREE.Vector3();
@@ -119,6 +163,11 @@ export abstract class CarVisualRig {
     this.shieldBubble.renderOrder = 2;
     this.shieldBubble.visible = false;
     this.bodyTilt.add(this.shieldBubble);
+    this.dazeRing = new THREE.Mesh(createDazeRingGeometry(), this.dazeMaterial);
+    this.dazeRing.name = 'daze_ring';
+    this.dazeRing.renderOrder = 3;
+    this.dazeRing.visible = false;
+    this.root.add(this.dazeRing);
   }
 
   /** Registers a mesh as detachable (bits 0..3 of CarSnapshot.damageMask). */
@@ -129,7 +178,12 @@ export abstract class CarVisualRig {
   /** Restores all detached parts (used when restarting or showing in menu). */
   resetDamage(): void {
     this.lastDamageMask = 0;
+    this.isInvulnerable = false;
+    this.driftSlipYaw = 0;
+    this.driftHopTime = 0;
+    this.wasDrifting = false;
     this.shieldBubble.visible = false;
+    this.dazeRing.visible = false;
     for (const part of this.detachableParts) {
       part.visible = true;
     }
@@ -243,20 +297,50 @@ export abstract class CarVisualRig {
     const x = prev.position.x + (curr.position.x - prev.position.x) * alpha;
     const y = prev.position.y + (curr.position.y - prev.position.y) * alpha;
     const z = prev.position.z + (curr.position.z - prev.position.z) * alpha;
-    this.root.position.set(x, y, z);
+
+    const driftingNow =
+      curr.isDrifting && curr.isGrounded && !curr.isHeld && curr.speed > 6;
+    if (!this.wasDrifting && driftingNow) {
+      this.driftHopTime = DRIFT_HOP_DURATION;
+    }
+    this.wasDrifting = driftingNow;
+    if (this.driftHopTime > 0) {
+      this.driftHopTime = Math.max(0, this.driftHopTime - dt);
+    }
+    const hopY =
+      this.driftHopTime > 0
+        ? Math.sin((this.driftHopTime / DRIFT_HOP_DURATION) * Math.PI) *
+          DRIFT_HOP_HEIGHT
+        : 0;
+    const targetSlip = driftingNow ? -curr.steer * DRIFT_SLIP_YAW : 0;
+    this.driftSlipYaw +=
+      (targetSlip - this.driftSlipYaw) * (1 - Math.exp(-10 * dt));
+
+    this.root.position.set(x, y + hopY, z);
 
     this.yaw = lerpAngle(prev.yaw, curr.yaw, alpha);
     this.up.copy(prev.up).lerp(this.nextUp.copy(curr.up), alpha).normalize();
     this.turnRoot();
 
     this.rattleTime += dt;
+    this.isInvulnerable = curr.isInvulnerable && !curr.isHeld;
+    const isDazed = curr.stunKind === 'daze' && !curr.isHeld;
     const rattle =
       curr.damageMask !== 0 && curr.speed > 3
         ? Math.sin(this.rattleTime * 34) * 0.055
         : 0;
-    const targetRoll = curr.steer * (curr.isDrifting ? 0.14 : 0.08) + rattle;
+    const dazeWobble = isDazed ? Math.sin(this.rattleTime * 22) * 0.14 : 0;
+    const targetRoll =
+      curr.steer * (curr.isDrifting ? 0.16 : 0.08) + rattle + dazeWobble;
     this.bodyTilt.rotation.z +=
       (targetRoll - this.bodyTilt.rotation.z) * (1 - Math.exp(-12 * dt));
+
+    this.dazeRing.visible = isDazed;
+    if (isDazed) {
+      this.dazeRing.position.y =
+        this.gripHeight + 0.55 + Math.sin(this.rattleTime * 11) * 0.08;
+      this.dazeRing.rotation.y += dt * 7.5;
+    }
 
     if (curr.damageMask !== this.lastDamageMask) {
       this.debrisVelocity.x = -Math.sin(this.yaw) * curr.speed;
@@ -297,6 +381,9 @@ export abstract class CarVisualRig {
     this.shine(0);
     this.root.position.copy(position);
     this.yaw = yaw;
+    this.driftSlipYaw = 0;
+    this.driftHopTime = 0;
+    this.wasDrifting = false;
     this.up.set(0, 1, 0);
     this.turnRoot();
     this.bodyTilt.rotation.z = 0;
@@ -314,8 +401,13 @@ export abstract class CarVisualRig {
       .set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw))
       .projectOnPlane(this.up)
       .normalize();
-    this.right.crossVectors(this.forward, this.up);
-    this.back.copy(this.forward).negate();
+    const visualYaw = this.yaw + this.driftSlipYaw;
+    this.visualForward
+      .set(-Math.sin(visualYaw), 0, -Math.cos(visualYaw))
+      .projectOnPlane(this.up)
+      .normalize();
+    this.right.crossVectors(this.visualForward, this.up).normalize();
+    this.back.copy(this.visualForward).negate();
     this.basis.makeBasis(this.right, this.up, this.back);
     this.root.quaternion.setFromRotationMatrix(this.basis);
   }
@@ -341,6 +433,9 @@ export abstract class CarVisualRig {
       1,
       THREE.MathUtils.smoothstep(distance, GHOST_DISTANCE, SOLID_DISTANCE),
     );
+    if (this.isInvulnerable) {
+      this.material.opacity *= 0.55 + 0.45 * Math.sin(this.rattleTime * 28);
+    }
     this.lightMaterial.opacity = this.material.opacity * this.glow;
   }
 
@@ -358,5 +453,7 @@ export abstract class CarVisualRig {
     this.lightMaterial.dispose();
     this.shieldBubble.geometry.dispose();
     this.shieldMaterial.dispose();
+    this.dazeRing.geometry.dispose();
+    this.dazeMaterial.dispose();
   }
 }

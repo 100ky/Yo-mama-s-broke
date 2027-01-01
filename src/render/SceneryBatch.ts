@@ -71,7 +71,7 @@ export class SceneryBatch {
         [base[i], base[next], top[next], top[i]],
         color,
         NO_UVS,
-        [0.9, 0.9, 1, 1],
+        [0.82, 0.82, 1, 1],
       );
     }
   }

@@ -2,6 +2,7 @@ import type { ToyKind } from '../sim/racers';
 import type { UpgradeLevels } from '../sim/upgrades';
 
 export type RoomStatus = 'lobby' | 'racing';
+export type OnlineRoomMode = 'classic' | 'cup';
 
 export interface OnlinePlayerInfo {
   readonly id: string;
@@ -18,6 +19,7 @@ export interface OnlineRoomInfo {
   readonly hostId: string;
   readonly isPublic: boolean;
   readonly allowUpgrades: boolean;
+  readonly mode: OnlineRoomMode;
   readonly trackId: string;
   readonly status: RoomStatus;
   readonly createdAt: number;
@@ -27,6 +29,7 @@ export interface OnlineRoomInfo {
 export interface OnlineRoomSummary {
   readonly code: string;
   readonly hostNick: string;
+  readonly mode: OnlineRoomMode;
   readonly trackId: string;
   readonly playerCount: number;
   readonly maxPlayers: number;
@@ -97,6 +100,7 @@ export async function createOnlineRoom(input: {
   upgrades: UpgradeLevels;
   isPublic: boolean;
   allowUpgrades: boolean;
+  mode?: OnlineRoomMode;
   trackId: string;
 }): Promise<RoomJoinResult> {
   return requestJson<RoomJoinResult>('/api/rooms', {
@@ -135,6 +139,7 @@ export async function updateOnlineRoom(input: {
   upgrades?: UpgradeLevels;
   trackId?: string;
   allowUpgrades?: boolean;
+  mode?: OnlineRoomMode;
   isPublic?: boolean;
   status?: RoomStatus;
 }): Promise<OnlineRoomInfo> {

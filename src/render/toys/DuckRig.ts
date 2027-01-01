@@ -51,7 +51,11 @@ export class DuckRig extends CarVisualRig {
 
   constructor() {
     super(
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42 }),
+      new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 0.36,
+        metalness: 0.05,
+      }),
     );
 
     // Beveled wooden base cart with green side trim & brass pull ring

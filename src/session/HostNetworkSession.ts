@@ -4,6 +4,7 @@ import {
   extractMovableLayout,
   extractPickupLayout,
   type NetTransport,
+  type OnlineCupMeta,
   type OnlineRacerSlot,
 } from '../net/protocol';
 import { BotController, type BotSkill } from '../sim/BotController';
@@ -50,6 +51,9 @@ export class HostNetworkSession implements SessionDriver {
   private readonly seed: number;
   private readonly builds: readonly CarBuild[];
   private readonly transport: NetTransport;
+  private readonly cup?: OnlineCupMeta;
+  private readonly onAllHumansFinished?: (snapshot: WorldSnapshot) => void;
+  private allHumansFinishedNotified = false;
   private races = 0;
   private world: SimulationWorld | null = null;
   private bots: readonly BotController[] = [];
@@ -67,6 +71,8 @@ export class HostNetworkSession implements SessionDriver {
     seed: number;
     builds: readonly CarBuild[];
     transport: NetTransport;
+    cup?: OnlineCupMeta;
+    onAllHumansFinished?: (snapshot: WorldSnapshot) => void;
   }) {
     this.track = options.track;
     this.trackId = options.trackId;
@@ -77,6 +83,8 @@ export class HostNetworkSession implements SessionDriver {
     this.seed = options.seed;
     this.builds = options.builds;
     this.transport = options.transport;
+    this.cup = options.cup;
+    this.onAllHumansFinished = options.onAllHumansFinished;
     this.humanIndices = options.racers.flatMap(({ bot }, i) =>
       bot ? [] : [i],
     );
@@ -110,6 +118,7 @@ export class HostNetworkSession implements SessionDriver {
       racers: this.buildRacerSlots(),
       pickups: extractPickupLayout(snapshot.pickups),
       movables: extractMovableLayout(snapshot.movables),
+      ...(this.cup ? { cup: this.cup } : {}),
     });
     this.transport.sendUnreliable('all', encodeSnapshot(snapshot));
   }
@@ -157,12 +166,29 @@ export class HostNetworkSession implements SessionDriver {
       this.transport.onPeerDisconnect((peerId) => {
         this.disconnectedPeers.add(peerId);
         this.remoteInputs.delete(peerId);
+        this.checkAllHumansFinished();
       }),
     );
   }
 
+  private checkAllHumansFinished(): void {
+    if (this.allHumansFinishedNotified || !this.world) return;
+    for (const idx of this.humanIndices) {
+      if (this.disconnectedPeers.has(this.racers[idx].id)) continue;
+      if (
+        this.currSnapshot.cars[idx].lapTimesMs.length <
+        this.currSnapshot.race.totalLaps
+      ) {
+        return;
+      }
+    }
+    this.allHumansFinishedNotified = true;
+    this.onAllHumansFinished?.(this.currSnapshot);
+  }
+
   private lineUp(world: SimulationWorld, usedSeed: number): void {
     this.world = world;
+    this.allHumansFinishedNotified = false;
     this.bots = this.racers.map(
       ({ bot }, i) =>
         new BotController(
@@ -214,6 +240,7 @@ export class HostNetworkSession implements SessionDriver {
     if (this.currSnapshot.tick % SNAPSHOT_INTERVAL_TICKS === 0) {
       this.transport.sendUnreliable('all', encodeSnapshot(this.currSnapshot));
     }
+    this.checkAllHumansFinished();
     return this.currSnapshot;
   }
 

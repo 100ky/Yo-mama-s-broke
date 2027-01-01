@@ -1,19 +1,23 @@
 import { ClientNetworkSession } from '../session/ClientNetworkSession';
 import { HostNetworkSession } from '../session/HostNetworkSession';
+import { scoreCupRace } from '../sim/cup';
 import {
   lineUpOnlineRacers,
   type RacerDefinition,
   type ToyKind,
 } from '../sim/racers';
-import { createTrack } from '../sim/track';
+import { getStandings } from '../sim/standings';
+import { createTrack, type TrackDefinition } from '../sim/track';
 import { TRACKS } from '../sim/tracks';
+import type { WorldSnapshot } from '../sim/types';
 import {
   buildFromUpgrades,
   DEFAULT_UPGRADES,
+  sanitizeUpgrades,
   type UpgradeLevels,
 } from '../sim/upgrades';
 import { useGameStore } from '../store/gameStore';
-import type { ReliableMessage } from './protocol';
+import type { OnlineCupMeta, ReliableMessage } from './protocol';
 import {
   createOnlineRoom,
   fetchPublicRooms,
@@ -21,6 +25,7 @@ import {
   joinOnlineRoom,
   leaveOnlineRoom,
   type OnlineRoomInfo,
+  type OnlineRoomMode,
   type OnlineRoomSummary,
   quickPlayRoom,
   sendRoomHeartbeat,
@@ -62,6 +67,18 @@ class OnlineControllerImpl {
   private storeUnsub: (() => void) | null = null;
   private lobbyPollTimer: number | null = null;
   private heartbeatTimer: number | null = null;
+  private disconnectedDuringRace = new Set<string>();
+  private activeCup: {
+    raceIndex: number;
+    totalRaces: number;
+    trackIds: readonly string[];
+    scores: Readonly<Record<string, number>>;
+    scoredRaceIndex: number;
+    racers: readonly RacerDefinition[];
+    allowUpgrades: boolean;
+    roomCode: string;
+    upgradesById: Map<string, UpgradeLevels>;
+  } | null = null;
 
   getState(): OnlineControllerState {
     return this.state;
@@ -116,6 +133,7 @@ class OnlineControllerImpl {
     upgrades: UpgradeLevels;
     isPublic: boolean;
     allowUpgrades: boolean;
+    mode?: OnlineRoomMode;
     trackId: string;
   }): Promise<void> {
     this.setState({ isBusy: true, error: null });
@@ -176,6 +194,7 @@ class OnlineControllerImpl {
         return;
       }
       if (activeRoom.hostId === myId) {
+        this.disconnectedDuringRace.add(peerId);
         const nextRequired = this.state.postRaceRequiredIds.filter(
           (id) => id !== peerId,
         );
@@ -196,14 +215,27 @@ class OnlineControllerImpl {
           nextRequired.length > 0 &&
           nextRequired.every((id) => nextReady.includes(id))
         ) {
-          void this.returnToLobby();
+          this.advanceAfterPostReady();
         }
       }
     });
     transport.startSignaling();
     this.storeUnsub?.();
     this.storeUnsub = useGameStore.subscribe((state, prev) => {
-      if (state.upgrades !== prev.upgrades && this.state.room !== null) {
+      if (state.upgrades === prev.upgrades || this.state.room === null) return;
+      if (state.online !== null) {
+        if (
+          this.state.playerId &&
+          this.state.room.hostId === this.state.playerId
+        ) {
+          this.activeCup?.upgradesById.set(this.state.playerId, state.upgrades);
+        } else if (this.transport) {
+          this.transport.sendReliable(this.state.room.hostId, {
+            type: 'player-upgrades',
+            upgrades: state.upgrades,
+          });
+        }
+      } else {
         void this.updateMyUpgrades(state.upgrades);
       }
     });
@@ -333,6 +365,12 @@ class OnlineControllerImpl {
   }
 
   private applyHostPostRaceReady(memberId: string, ready: boolean): void {
+    if (
+      this.activeCup &&
+      this.activeCup.scoredRaceIndex !== this.activeCup.raceIndex
+    ) {
+      return;
+    }
     const { postRaceRequiredIds, postRaceReadyIds } = this.state;
     if (!postRaceRequiredIds.includes(memberId)) return;
     const nextReadyIds = ready
@@ -350,13 +388,49 @@ class OnlineControllerImpl {
       postRaceRequiredIds.length > 0 &&
       postRaceRequiredIds.every((id) => nextReadyIds.includes(id))
     ) {
-      void this.returnToLobby();
+      this.advanceAfterPostReady();
     }
+  }
+
+  private advanceAfterPostReady(): void {
+    const { playerId } = this.state;
+    if (this.activeCup && playerId) {
+      if (this.activeCup.scoredRaceIndex !== this.activeCup.raceIndex) {
+        return;
+      }
+      if (this.activeCup.raceIndex + 1 < this.activeCup.totalRaces) {
+        const nextIndex = this.activeCup.raceIndex + 1;
+        this.activeCup.raceIndex = nextIndex;
+        const nextTrackId = this.activeCup.trackIds[nextIndex];
+        const nextTrack =
+          TRACKS.find((t) => t.id === nextTrackId) ?? TRACKS[nextIndex];
+        this.activeCup.upgradesById.set(
+          playerId,
+          useGameStore.getState().upgrades,
+        );
+        this.launchHostRace({
+          trackDef: nextTrack,
+          racers: this.activeCup.racers,
+          upgradesById: this.activeCup.upgradesById,
+          allowUpgrades: this.activeCup.allowUpgrades,
+          roomCode: this.activeCup.roomCode,
+          cup: {
+            raceIndex: nextIndex,
+            totalRaces: this.activeCup.totalRaces,
+            trackIds: this.activeCup.trackIds,
+            scores: this.activeCup.scores,
+          },
+        });
+        return;
+      }
+    }
+    void this.returnToLobby();
   }
 
   async updateRoomSettings(patch: {
     trackId?: string;
     allowUpgrades?: boolean;
+    mode?: OnlineRoomMode;
     isPublic?: boolean;
   }): Promise<void> {
     const { room, playerId } = this.state;
@@ -391,9 +465,7 @@ class OnlineControllerImpl {
       });
       this.setState({ room: latestRoom, isBusy: false });
 
-      const trackDef =
-        TRACKS.find((t) => t.id === latestRoom.trackId) ?? TRACKS[0];
-      const track = createTrack(trackDef);
+      this.disconnectedDuringRace.clear();
       const racers = lineUpOnlineRacers(
         latestRoom.players.map((p) => ({
           id: p.id,
@@ -404,51 +476,138 @@ class OnlineControllerImpl {
       const upgradesById = new Map(
         latestRoom.players.map((p) => [p.id, p.upgrades]),
       );
-      const racerUpgrades = racers.map((r) =>
-        latestRoom.allowUpgrades && r.bot === undefined
-          ? (upgradesById.get(r.id) ?? DEFAULT_UPGRADES)
-          : DEFAULT_UPGRADES,
-      );
-      const builds = racerUpgrades.map(buildFromUpgrades);
 
-      const humanIds = racers
-        .filter((r) => r.bot === undefined)
-        .map((r) => r.id);
-      this.setState({
-        postRaceReadyIds: [],
-        postRaceRequiredIds: humanIds,
-      });
-
-      // Pause all Vercel/Redis polling during active racing
-      this.stopLobbyTimers();
-      this.transport.stopPolling();
-
-      const seed = Math.floor(Math.random() * 2 ** 32);
-      const session = new HostNetworkSession({
-        track,
-        trackId: trackDef.id,
-        racers,
-        racerUpgrades,
-        allowUpgrades: latestRoom.allowUpgrades,
-        localPlayerId: playerId,
-        seed,
-        builds,
-        transport: this.transport,
-      });
-
-      useGameStore.getState().startOnlineRace({
-        roomCode: latestRoom.code,
-        playerId,
-        isHost: true,
-        allowUpgrades: latestRoom.allowUpgrades,
-        track: trackDef,
-        racers,
-        racerUpgrades,
-        session,
-      });
+      if (latestRoom.mode === 'cup') {
+        const trackIds = TRACKS.map((t) => t.id);
+        const scores: Record<string, number> = {};
+        for (const racer of racers) {
+          scores[racer.id] = 0;
+        }
+        this.activeCup = {
+          raceIndex: 0,
+          totalRaces: TRACKS.length,
+          trackIds,
+          scores,
+          scoredRaceIndex: -1,
+          racers,
+          allowUpgrades: latestRoom.allowUpgrades,
+          roomCode: latestRoom.code,
+          upgradesById,
+        };
+        this.launchHostRace({
+          trackDef: TRACKS[0],
+          racers,
+          upgradesById,
+          allowUpgrades: latestRoom.allowUpgrades,
+          roomCode: latestRoom.code,
+          cup: {
+            raceIndex: 0,
+            totalRaces: TRACKS.length,
+            trackIds,
+            scores,
+          },
+        });
+      } else {
+        this.activeCup = null;
+        const trackDef =
+          TRACKS.find((t) => t.id === latestRoom.trackId) ?? TRACKS[0];
+        this.launchHostRace({
+          trackDef,
+          racers,
+          upgradesById,
+          allowUpgrades: latestRoom.allowUpgrades,
+          roomCode: latestRoom.code,
+        });
+      }
     } catch (error) {
       this.setState({ isBusy: false, error: (error as Error).message });
     }
+  }
+
+  private launchHostRace(input: {
+    trackDef: TrackDefinition;
+    racers: readonly RacerDefinition[];
+    upgradesById: ReadonlyMap<string, UpgradeLevels>;
+    allowUpgrades: boolean;
+    roomCode: string;
+    cup?: OnlineCupMeta;
+  }): void {
+    const { playerId } = this.state;
+    if (!playerId || !this.transport) return;
+
+    const track = createTrack(input.trackDef);
+    const racerUpgrades = input.racers.map((r) =>
+      input.allowUpgrades && r.bot === undefined
+        ? (input.upgradesById.get(r.id) ?? DEFAULT_UPGRADES)
+        : DEFAULT_UPGRADES,
+    );
+    const builds = racerUpgrades.map(buildFromUpgrades);
+    const humanIds = input.racers
+      .filter(
+        (r) =>
+          r.bot === undefined &&
+          (r.id === playerId || !this.disconnectedDuringRace.has(r.id)),
+      )
+      .map((r) => r.id);
+
+    this.setState({
+      postRaceReadyIds: [],
+      postRaceRequiredIds: humanIds,
+    });
+
+    // Pause all Vercel/Redis polling during active racing
+    this.stopLobbyTimers();
+    this.transport.stopPolling();
+
+    const seed = Math.floor(Math.random() * 2 ** 32);
+    const session = new HostNetworkSession({
+      track,
+      trackId: input.trackDef.id,
+      racers: input.racers,
+      racerUpgrades,
+      allowUpgrades: input.allowUpgrades,
+      localPlayerId: playerId,
+      seed,
+      builds,
+      transport: this.transport,
+      cup: input.cup,
+      onAllHumansFinished: input.cup
+        ? (snapshot) => this.handleHostCupFinished(snapshot)
+        : undefined,
+    });
+
+    useGameStore.getState().startOnlineRace({
+      roomCode: input.roomCode,
+      playerId,
+      isHost: true,
+      allowUpgrades: input.allowUpgrades,
+      track: input.trackDef,
+      racers: input.racers,
+      racerUpgrades,
+      session,
+      cup: input.cup,
+    });
+  }
+
+  private handleHostCupFinished(snapshot: WorldSnapshot): void {
+    const cup = this.activeCup;
+    if (!cup || cup.scoredRaceIndex === cup.raceIndex) return;
+    const standings = getStandings(snapshot);
+    const isFinal = cup.raceIndex + 1 >= cup.totalRaces;
+    const scored = scoreCupRace(standings, cup.scores, isFinal);
+    cup.scores = scored.scores;
+    cup.scoredRaceIndex = cup.raceIndex;
+    const payload = {
+      type: 'cup-scored' as const,
+      raceIndex: cup.raceIndex,
+      standings,
+      scores: scored.scores,
+      lastRace: scored.lastRace,
+      cupOrder: scored.cupOrder,
+      winnerId: scored.winnerId,
+    };
+    this.transport?.sendReliable('all', payload);
+    useGameStore.getState().applyOnlineCupScore(payload);
   }
 
   private handleReliableMessage(
@@ -461,6 +620,11 @@ class OnlineControllerImpl {
     if (room.hostId === playerId) {
       if (message.type === 'post-ready') {
         this.applyHostPostRaceReady(peerId, message.ready);
+      } else if (message.type === 'player-upgrades' && this.activeCup) {
+        this.activeCup.upgradesById.set(
+          peerId,
+          sanitizeUpgrades(message.upgrades) ?? DEFAULT_UPGRADES,
+        );
       }
       return;
     }
@@ -472,6 +636,11 @@ class OnlineControllerImpl {
         postRaceReadyIds: message.readyIds,
         postRaceRequiredIds: message.requiredIds,
       });
+      return;
+    }
+
+    if (message.type === 'cup-scored') {
+      useGameStore.getState().applyOnlineCupScore(message);
       return;
     }
 
@@ -519,6 +688,7 @@ class OnlineControllerImpl {
         racers,
         racerUpgrades,
         session,
+        cup: message.cup,
       });
       return;
     }
@@ -549,6 +719,8 @@ class OnlineControllerImpl {
 
   private resumeLobbyAfterRace(): void {
     const { room, playerId } = this.state;
+    this.activeCup = null;
+    this.disconnectedDuringRace.clear();
     this.setState({
       postRaceReadyIds: [],
       postRaceRequiredIds: [],
@@ -603,6 +775,8 @@ class OnlineControllerImpl {
   }
 
   private cleanupLocal(): void {
+    this.activeCup = null;
+    this.disconnectedDuringRace.clear();
     this.storeUnsub?.();
     this.storeUnsub = null;
     this.stopLobbyTimers();

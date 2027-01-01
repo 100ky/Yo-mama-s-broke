@@ -49,7 +49,11 @@ export class PuppetBuilder {
     }
     const mesh = new THREE.SkinnedMesh(
       geometry,
-      new THREE.MeshLambertMaterial({ vertexColors: true }),
+      new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 0.72,
+        metalness: 0.02,
+      }),
     );
     mesh.name = name;
     mesh.castShadow = true;

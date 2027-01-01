@@ -68,6 +68,7 @@ export async function POST(request: Request): Promise<Response> {
         upgrades: body.upgrades,
         trackId: body.trackId,
         allowUpgrades: body.allowUpgrades,
+        mode: body.mode,
         isPublic: body.isPublic,
         status: body.status,
       });

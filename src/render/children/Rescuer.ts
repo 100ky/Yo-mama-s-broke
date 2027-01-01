@@ -1,8 +1,15 @@
 import * as THREE from 'three';
 import type { Track } from '../../sim/track';
+import type { CarryKind } from '../../sim/types';
 import type { CarVisualRig } from '../CarVisualRig';
 import type { KeepOutZone } from '../rooms/Room';
-import { HOLDING_HAND, OPEN_HAND } from './Arm';
+import {
+  HOLDING_HAND,
+  OPEN_HAND,
+  PETTING_HAND,
+  PINCHING_HAND,
+  POINTING_HAND,
+} from './Arm';
 import { Child, LEG_LENGTH, SHOULDER_X } from './Child';
 import type { ChildLook } from './head';
 
@@ -73,7 +80,7 @@ const LEGACY_RUN = 26;
 /** Distance of the body from the toy, and of the shoulder above the hand [m]. */
 const BODY_ASIDE = 9.5;
 const MIN_TRACK_ASIDE = 10.5;
-const ROAD_CLEARANCE_MARGIN = 5.2;
+const ROAD_CLEARANCE_MARGIN = 6.4;
 const KEEP_OUT_MARGIN = 1.0;
 const SHOULDER_ABOVE = 9;
 const SHOULDER_Y = 10.4;
@@ -101,8 +108,13 @@ export class Rescuer {
   private hand = 1;
   private hasStand = false;
   private retreatLimit = RUN;
+  private activeKind: Exclude<CarryKind, 'none'> = 'fall';
+  private holdTime = 0;
   /** Where the toy was let go. */
   private readonly anchor = new THREE.Vector3();
+  /** Temporary target for the second (repairing) hand. */
+  private readonly fixTarget = new THREE.Vector3();
+  private readonly fixDelta = new THREE.Vector3();
   /** Floor spot where the child stands when rescuing. */
   private readonly standPos = new THREE.Vector3();
   private readonly targetStand = new THREE.Vector3();
@@ -142,23 +154,39 @@ export class Rescuer {
     this.wasHeld = false;
     this.hasStand = false;
     this.retreatLimit = RUN;
+    this.activeKind = 'fall';
+    this.holdTime = 0;
     this.mesh.visible = false;
   }
 
-  update(rig: CarVisualRig, isHeld: boolean, dt: number): void {
-    const rate = isHeld ? COME_RATE : LEAVE_RATE;
+  update(rig: CarVisualRig, hold: boolean | CarryKind, dt: number): void {
+    const kind: CarryKind =
+      typeof hold === 'boolean' ? (hold ? 'fall' : 'none') : hold;
+    const isHeld = kind !== 'none';
+    if (isHeld) {
+      this.activeKind = kind;
+    }
+    const isNudge = this.activeKind === 'nudge';
+    const rate = isHeld
+      ? COME_RATE * (isNudge ? 1.9 : 1)
+      : LEAVE_RATE * (isNudge ? 1.8 : 1);
     this.presence +=
       ((isHeld ? 1 : 0) - this.presence) * (1 - Math.exp(-rate * dt));
     this.mesh.visible = this.presence > 0.03;
     const started = isHeld && !this.wasHeld;
-    if (started && !this.track) this.chooseSide(rig);
+    if (started) {
+      this.holdTime = 0;
+      if (!this.track) this.chooseSide(rig);
+    } else if (isHeld) {
+      this.holdTime += dt;
+    }
     this.wasHeld = isHeld;
     if (!this.mesh.visible) return;
 
     const { anchor, aside, along, child, mesh, posture } = this;
     if (isHeld) {
       anchor.copy(rig.root.position);
-      anchor.y += rig.gripHeight + 1.15;
+      anchor.y += rig.gripHeight + (isNudge ? 0.4 : 1.15);
     }
 
     let retreat: number;
@@ -177,11 +205,15 @@ export class Rescuer {
           this.standPos.x + (this.targetStand.x - this.standPos.x) * step;
         const nextZ =
           this.standPos.z + (this.targetStand.z - this.standPos.z) * step;
-        if (this.minRoadDistance(nextX, nextZ) >= minRoad) {
+        if (
+          this.minRoadDistance(nextX, nextZ) >= minRoad &&
+          this.keepOutDepth(nextX, nextZ) === 0
+        ) {
           this.standPos.set(nextX, 0, nextZ);
         } else if (
           this.minRoadDistance(this.targetStand.x, this.targetStand.z) >=
-          minRoad
+            minRoad &&
+          this.keepOutDepth(this.targetStand.x, this.targetStand.z) === 0
         ) {
           this.standPos.copy(this.targetStand);
         }
@@ -247,19 +279,79 @@ export class Rescuer {
     this.basis.makeBasis(this.axisX, this.axisY, this.axisZ);
     arm.turn.setFromRotationMatrix(this.basis).premultiply(this.unturn);
     arm.wrist.copy(anchor).addScaledVector(aside, WRIST_BACK + retreat);
+    if (isNudge && isHeld) {
+      const flick = Math.sin(Math.min(1, this.holdTime / 0.35) * Math.PI);
+      arm.wrist.addScaledVector(rig.forward, flick * 0.9);
+      arm.wrist.y -= 0.45;
+    }
     mesh.worldToLocal(arm.wrist);
     arm.elbowHint.set(hand * 0.8, 0.2, 0.6);
-    arm.bendFingers(isHeld ? HOLDING_HAND : OPEN_HAND);
+    arm.bendFingers(
+      isNudge && isHeld ? POINTING_HAND : isHeld ? HOLDING_HAND : OPEN_HAND,
+    );
     arm.solve();
 
-    other.wrist.copy(other.shoulder);
-    other.wrist.x -= hand * 1.5;
-    other.wrist.y -= 12.5;
-    other.wrist.z -= 3;
-    other.turn.identity();
-    other.elbowHint.set(-hand * 0.5, 0, 1);
-    other.bendFingers(OPEN_HAND);
-    other.solve();
+    const isRepairing =
+      isHeld &&
+      this.activeKind === 'repair' &&
+      this.holdTime >= 0.2 &&
+      this.holdTime <= 1.2;
+    if (isRepairing) {
+      const fixT = (this.holdTime - 0.2) / 1.0;
+      if (rig.starter) {
+        rig.starter.getWorldPosition(this.fixTarget);
+      } else {
+        this.fixTarget.copy(rig.root.position);
+        this.fixTarget.y += rig.gripHeight;
+      }
+      if (rig.starterKind === 'key') {
+        rig.windUp += dt * 9;
+        other.bendFingers(PINCHING_HAND);
+        this.fixTarget.y += 0.25 + Math.sin(fixT * Math.PI * 4) * 0.15;
+      } else if (rig.starterKind === 'switch') {
+        other.bendFingers(POINTING_HAND);
+        this.fixTarget.y += Math.sin(fixT * Math.PI * 2) * 0.35;
+      } else if (rig.starterKind === 'steam') {
+        other.bendFingers(PETTING_HAND);
+        this.fixTarget.y += 1.4 + Math.abs(Math.sin(fixT * Math.PI * 3)) * 0.45;
+      } else {
+        other.bendFingers(PETTING_HAND);
+        this.fixTarget.addScaledVector(
+          rig.forward,
+          Math.sin(fixT * Math.PI * 4) * 0.65,
+        );
+        this.fixTarget.y += 0.55;
+      }
+      other.wrist.copy(this.fixTarget);
+      mesh.worldToLocal(other.wrist);
+      this.fixDelta.subVectors(other.wrist, other.shoulder);
+      const fixDist = this.fixDelta.length();
+      if (fixDist > ARM_SAFE_REACH) {
+        other.wrist
+          .copy(other.shoulder)
+          .addScaledVector(this.fixDelta, ARM_SAFE_REACH / fixDist);
+      }
+      other.turn.copy(arm.turn);
+      if (rig.starterKind === 'key') {
+        other.turn.multiply(
+          this.unturn.setFromAxisAngle(
+            this.axisZ.set(0, 0, 1),
+            Math.sin(fixT * Math.PI * 4) * 0.55,
+          ),
+        );
+      }
+      other.elbowHint.set(-hand * 0.7, 0.25, 0.6);
+      other.solve();
+    } else {
+      other.wrist.copy(other.shoulder);
+      other.wrist.x -= hand * 1.5;
+      other.wrist.y -= 12.5;
+      other.wrist.z -= 3;
+      other.turn.identity();
+      other.elbowHint.set(-hand * 0.5, 0, 1);
+      other.bendFingers(OPEN_HAND);
+      other.solve();
+    }
 
     this.gaze.copy(rig.root.position);
     child.watch(this.gaze, dt);
@@ -327,11 +419,16 @@ export class Rescuer {
     dz: number,
     minRoad: number,
   ): number {
+    const kneeClearance = (this.track?.roadHalfWidth ?? 0) + 1.5;
     let safe = 0;
-    for (let step = 2; step <= RUN; step += 2) {
-      if (this.minRoadDistance(x + dx * step, z + dz * step) < minRoad) {
+    for (let step = 1.5; step <= RUN; step += 1.5) {
+      const rx = x + dx * step;
+      const rz = z + dz * step;
+      if (this.minRoadDistance(rx, rz) < minRoad) break;
+      if (this.minRoadDistance(rx - dx * 4.5, rz - dz * 4.5) < kneeClearance) {
         break;
       }
+      if (this.keepOutDepth(rx, rz) > 0) break;
       safe = step;
     }
     return safe;
@@ -368,6 +465,16 @@ export class Rescuer {
     const maxDist = Math.max(MIN_TRACK_ASIDE, this.computeReachLimit(anchorY));
     const minRoad = this.track.roadHalfWidth + ROAD_CLEARANCE_MARGIN;
     const frontClearance = this.track.roadHalfWidth + 2.8;
+    const hips = THREE.MathUtils.clamp(
+      anchorY + SHOULDER_ABOVE - BACK,
+      MIN_HIPS,
+      LEG_LENGTH,
+    );
+    const kneeReach = Math.min(
+      5.5,
+      7.6 * Math.sin(Math.acos(hips / LEG_LENGTH)),
+    );
+    const kneeClearance = this.track.roadHalfWidth + 1.8;
 
     let bestCost = Number.POSITIVE_INFINITY;
     let bestX = anchorX + this.preferred.x * MIN_TRACK_ASIDE;
@@ -378,21 +485,32 @@ export class Rescuer {
       const angle = (a * Math.PI * 2) / CANDIDATE_ANGLES;
       const dx = Math.cos(angle);
       const dz = Math.sin(angle);
-      for (let d = MIN_TRACK_ASIDE; d <= maxDist + 0.001; d += 1.5) {
+      for (let d = MIN_TRACK_ASIDE; ; d += 1.5) {
         const dist = Math.min(d, maxDist);
         const cx = anchorX + dx * dist;
         const cz = anchorZ + dz * dist;
         const bodyRoad = this.minRoadDistance(cx, cz);
         const frontRoad = this.minRoadDistance(cx - dx * 2.5, cz - dz * 2.5);
+        const kneeRoad = this.minRoadDistance(
+          cx - dx * kneeReach,
+          cz - dz * kneeReach,
+        );
         const keepPen = this.keepOutDepth(cx, cz);
-        const retreat = this.safeRetreatDistance(cx, cz, dx, dz, minRoad);
 
         let cost = Math.abs(dist - 12) * 1.6;
         if (bodyRoad < minRoad) cost += (minRoad - bodyRoad) * 1000 + 5000;
         if (frontRoad < frontClearance) {
           cost += (frontClearance - frontRoad) * 400 + 1000;
         }
-        if (keepPen > 0) cost += keepPen * 250 + 800;
+        if (kneeRoad < kneeClearance) {
+          cost += (kneeClearance - kneeRoad) * 400 + 1200;
+        }
+        if (keepPen > 0) cost += keepPen * 1000 + 6000;
+        if (cost >= bestCost) {
+          if (dist >= maxDist) break;
+          continue;
+        }
+        const retreat = this.safeRetreatDistance(cx, cz, dx, dz, minRoad);
         if (retreat < 8) cost += (8 - retreat) * 12;
 
         if (this.hasStand) {

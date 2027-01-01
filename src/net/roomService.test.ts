@@ -158,4 +158,43 @@ describe('roomService', () => {
     });
     expect(empty).toHaveLength(0);
   });
+
+  it('supports classic and cup modes with host-only mode changes', async () => {
+    const kv = new MemoryKvStore();
+    const host = await createRoom(kv, {
+      nick: 'Host',
+      toy: 'tin-car',
+      isPublic: true,
+      mode: 'cup',
+      trackId: 'snack',
+    });
+    expect(host.room.mode).toBe('cup');
+
+    const listed = await listPublicRooms(kv);
+    expect(listed[0].mode).toBe('cup');
+
+    const guest = await joinRoom(kv, {
+      code: host.room.code,
+      nick: 'Klient',
+      toy: 'duck',
+    });
+
+    // Guest cannot change room mode
+    const afterGuest = await updateRoom(kv, {
+      code: host.room.code,
+      playerId: guest.playerId,
+      token: guest.token,
+      mode: 'classic',
+    });
+    expect(afterGuest.mode).toBe('cup');
+
+    // Host can switch room mode
+    const afterHost = await updateRoom(kv, {
+      code: host.room.code,
+      playerId: host.playerId,
+      token: host.token,
+      mode: 'classic',
+    });
+    expect(afterHost.mode).toBe('classic');
+  });
 });

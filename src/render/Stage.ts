@@ -10,6 +10,7 @@ import {
   type UpgradeLevels,
 } from '../sim/upgrades';
 import type { CarVisualRig } from './CarVisualRig';
+import { ContactShadows } from './ContactShadows';
 import { Children, type View } from './children/Children';
 import { DebrisSystem } from './DebrisSystem';
 import { OverheadBadges } from './OverheadBadges';
@@ -44,6 +45,7 @@ export class Stage {
   private readonly things: RoadThings;
   private readonly roomCuller: RoomCuller;
   private readonly pickupsView: PickupsView;
+  private readonly contactShadows: ContactShadows;
   private readonly particles: ParticleSystem;
   private readonly debris: DebrisSystem;
   private readonly overheadBadges: OverheadBadges;
@@ -86,7 +88,8 @@ export class Stage {
       this.trackBuilder.root,
     ]);
     this.pickupsView = new PickupsView();
-    this.particles = new ParticleSystem();
+    this.contactShadows = new ContactShadows(racers.length);
+    this.particles = new ParticleSystem(this.track);
     this.debris = new DebrisSystem();
     const racerLabels = showNames
       ? racers.map((r, i) => ({
@@ -116,6 +119,7 @@ export class Stage {
       this.trackBuilder.root,
       this.things.root,
       this.pickupsView.root,
+      this.contactShadows.root,
       this.particles.root,
       this.debris.root,
       this.overheadBadges.root,
@@ -192,6 +196,7 @@ export class Stage {
   /** Back to the grid, where the children hold the toys. */
   restart(): void {
     this.session.restart();
+    this.contactShadows.reset();
     this.particles.reset();
     this.debris.reset();
     this.pendingShake[0] = 0;
@@ -214,6 +219,7 @@ export class Stage {
     const { cars } = this.session.getCurrentSnapshot();
     const slot = this.playerIndices[shownPlayer - 1] ?? this.playerIndex;
     this.pickupsView.root.visible = !isPortrait;
+    this.contactShadows.root.visible = false;
     this.overheadBadges.root.visible = false;
     if (!isPortrait) {
       const snapshot = this.session.getCurrentSnapshot();
@@ -221,7 +227,7 @@ export class Stage {
       this.things.sync(snapshot, snapshot, 1, dt);
     }
     this.children.root.visible = isPortrait;
-    if (isPortrait) this.children.present(cars[slot], dt, slot);
+    if (isPortrait) this.children.present(cars[slot], dt, slot, shownPlayer);
     for (const { root } of this.rigs) {
       root.visible = isPortrait && root === this.children.shownToy;
     }
@@ -239,7 +245,9 @@ export class Stage {
     const prev = this.session.getPreviousSnapshot();
     const curr = this.session.getCurrentSnapshot();
     this.pickupsView.root.visible = true;
+    this.contactShadows.root.visible = true;
     this.pickupsView.sync(curr, dt);
+    this.contactShadows.sync(prev, curr, alpha, this.track);
     this.particles.sync(prev, curr, dt);
     this.things.sync(prev, curr, alpha, dt);
     for (let i = 0; i < this.rigs.length; i += 1) {
@@ -312,6 +320,7 @@ export class Stage {
     this.overheadBadges.dispose();
     this.debris.dispose();
     this.particles.dispose();
+    this.contactShadows.dispose();
     this.pickupsView.dispose();
     this.children.dispose();
     this.things.dispose();

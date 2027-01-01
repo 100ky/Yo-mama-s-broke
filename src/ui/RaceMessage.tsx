@@ -1,3 +1,4 @@
+import { formatKeyCode } from '../input/keyBindings';
 import { FIXED_DT, WINDING_TICKS } from '../sim/types';
 import { useGameStore } from '../store/gameStore';
 import { formatDelta, formatTime } from './formatTime';
@@ -22,6 +23,7 @@ export function RaceMessage({
   const isWrongWay = useGameStore((s) =>
     player === 2 ? s.p2IsWrongWay : s.isWrongWay,
   );
+  const resetKey = useGameStore((s) => s.keyBindings[player - 1].reset);
   const place = useGameStore((s) => (player === 2 ? s.p2Place : s.place));
   const lapsCompleted = useGameStore((s) =>
     player === 2 ? s.p2LapTimesMs.length : s.lapTimesMs.length,
@@ -65,9 +67,14 @@ export function RaceMessage({
   }
   if (isWrongWay) {
     return (
-      <p className="rounded-xl bg-rose-600 px-5 py-3 text-xl font-bold text-white">
-        Jedeš v protisměru
-      </p>
+      <div className="flex flex-col items-center gap-1">
+        <p className="rounded-xl bg-rose-600 px-5 py-3 text-xl font-bold text-white">
+          Jedeš v protisměru
+        </p>
+        <span className="rounded-full bg-slate-950/75 px-3 py-0.5 text-xs font-bold text-rose-100 pointer-coarse:hidden">
+          {formatKeyCode(resetKey)} srovnat
+        </span>
+      </div>
     );
   }
   return isLapFresh ? <CompletedLap player={player} /> : null;

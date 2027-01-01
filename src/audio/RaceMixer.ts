@@ -244,7 +244,12 @@ export class RaceMixer {
         this.hits.push({ sound: 'boost', volume: loudness, rate: 1, pan });
       }
       if (car.isStunned && !this.wereStunned[i]) {
-        this.hits.push({ sound: 'spinOut', volume: loudness, rate: 1, pan });
+        this.hits.push({
+          sound: car.stunKind === 'daze' ? 'daze' : 'spinOut',
+          volume: loudness,
+          rate: 1,
+          pan,
+        });
       }
 
       const prevBroken = countBrokenParts(this.lastDamage[i]);
@@ -340,7 +345,16 @@ export class RaceMixer {
         const volume = PUT_DOWN_VOLUME * loudness;
         this.hits.push({ sound: 'knock', volume, rate: 1.25, pan });
       } else if (!wasHeld && isHeld && !isOnGrid) {
-        this.hits.push({ sound: 'lift', volume: loudness, rate: 1, pan });
+        if (cars[i].carryKind === 'nudge') {
+          this.hits.push({
+            sound: 'knock',
+            volume: 0.45 * loudness,
+            rate: 1.45,
+            pan,
+          });
+        } else {
+          this.hits.push({ sound: 'lift', volume: loudness, rate: 1, pan });
+        }
       } else if (!wasWet && isWet) {
         this.hits.push({ sound: 'splash', volume: loudness, rate: 1, pan });
       } else if (isGrounded && flight >= MIN_FLIGHT) {

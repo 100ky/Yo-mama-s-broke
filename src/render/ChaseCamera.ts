@@ -17,7 +17,8 @@ const HALF_VIEW = Math.tan(THREE.MathUtils.degToRad(31));
 /** Half of the width that shows the road in bends, unless it takes too much height. */
 const HALF_ROAD_VIEW = 0.62;
 const MAX_HALF_VIEW = 0.7;
-const BOOST_FOV_KICK = 6;
+const BOOST_FOV_KICK = 8.5;
+const MAX_SPEED_FOV = 3;
 
 /** Point above the centreline, measured from the start line [m]. */
 interface StartPoint {
@@ -110,11 +111,15 @@ export class ChaseCamera {
     return this.tourTime < PORTRAIT_SECONDS;
   }
 
-  follow(car: CarVisualRig, dt: number, isBoosting = false): void {
+  follow(car: CarVisualRig, dt: number, isBoosting = false, speed = 0): void {
     this.fillScreen();
     const { camera } = this;
+    const speedBonus =
+      THREE.MathUtils.clamp((speed - 20) / 14, 0, 1) * MAX_SPEED_FOV;
     const targetFov =
-      getRaceFov(camera.aspect) + (isBoosting ? BOOST_FOV_KICK : 0);
+      getRaceFov(camera.aspect) +
+      speedBonus +
+      (isBoosting ? BOOST_FOV_KICK : 0);
     if (Math.abs(camera.fov - targetFov) > 0.05) {
       const part = this.needsCut ? 1 : approach(8, dt);
       camera.fov += (targetFov - camera.fov) * part;

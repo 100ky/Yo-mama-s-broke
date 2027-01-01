@@ -769,6 +769,26 @@ const RECIPES = {
       strike(sketch, WOOD, 0.02, 340, 0.45);
     },
   },
+  /** Short dizzy chimes when dazed by a homing marble or bounced by a brick. */
+  daze: {
+    seconds: 0.46,
+    volume: 0.48,
+    draw: (sketch) => {
+      playMusicBox(sketch, [
+        [0.01, E6],
+        [0.09, C6],
+        [0.18, G6],
+        [0.27, C6],
+      ]);
+      sketch.sing(
+        0.01,
+        0.38,
+        [1, 0.2],
+        (part) => 720 * (1 + 0.14 * Math.sin(2 * Math.PI * 9 * part)),
+        (part) => 0.22 * Math.min(1, part * 12, (1 - part) * 4),
+      );
+    },
+  },
   /** For the last racer the music box runs out of spring. */
   lose: {
     seconds: TUNE_AT + 2.4,

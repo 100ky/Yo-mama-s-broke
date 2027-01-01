@@ -1,8 +1,10 @@
 import type { KvStore } from './kv.js';
 import {
+  isOnlineRoomMode,
   isToyId,
   isTrackId,
   MAX_ROOM_PLAYERS,
+  type OnlineRoomMode,
   type RoomPlayerRecord,
   type RoomRecord,
   type RoomState,
@@ -159,6 +161,7 @@ export async function listPublicRooms(
     summaries.push({
       code: room.code,
       hostNick: host?.nick ?? 'Host',
+      mode: room.mode ?? 'classic',
       trackId: room.trackId,
       playerCount: room.players.length,
       maxPlayers: MAX_ROOM_PLAYERS,
@@ -175,6 +178,7 @@ export interface CreateRoomInput {
   upgrades?: unknown;
   isPublic?: unknown;
   allowUpgrades?: unknown;
+  mode?: unknown;
   trackId?: unknown;
 }
 
@@ -206,6 +210,9 @@ export async function createRoom(
   const token = randomHex(16);
   const isPublic = input.isPublic !== false;
   const allowUpgrades = input.allowUpgrades === true;
+  const mode: OnlineRoomMode = isOnlineRoomMode(input.mode)
+    ? input.mode
+    : 'classic';
   const trackId: TrackId = isTrackId(input.trackId) ? input.trackId : 'snack';
   const toy: ToyId = isToyId(input.toy) ? input.toy : TOY_IDS[0];
 
@@ -214,6 +221,7 @@ export async function createRoom(
     hostId,
     isPublic,
     allowUpgrades,
+    mode,
     trackId,
     status: 'lobby',
     createdAt: now,
@@ -323,6 +331,7 @@ export async function quickPlay(
       upgrades: input.upgrades,
       isPublic: true,
       allowUpgrades: false,
+      mode: 'classic',
       trackId: 'snack',
     },
     now,
@@ -339,6 +348,7 @@ export interface UpdateRoomInput {
   upgrades?: unknown;
   trackId?: unknown;
   allowUpgrades?: unknown;
+  mode?: unknown;
   isPublic?: unknown;
   status?: unknown;
 }
@@ -379,6 +389,9 @@ export async function updateRoom(
     }
     if (typeof input.allowUpgrades === 'boolean') {
       room.allowUpgrades = input.allowUpgrades;
+    }
+    if (input.mode !== undefined && isOnlineRoomMode(input.mode)) {
+      room.mode = input.mode;
     }
     if (typeof input.isPublic === 'boolean') {
       room.isPublic = input.isPublic;

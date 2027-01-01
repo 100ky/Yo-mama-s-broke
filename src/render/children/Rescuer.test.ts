@@ -186,4 +186,60 @@ describe('Rescuer', () => {
       rescuer.dispose();
     },
   );
+
+  it('uses the second hand to wind up a key toy during repair rescue', () => {
+    const rescuer = new Rescuer(0);
+    const starter = new THREE.Object3D();
+    starter.position.set(0, 0.9, 1.1);
+    const root = new THREE.Group();
+    root.position.set(30, 3.2, -12);
+    root.add(starter);
+    root.updateMatrixWorld(true);
+    const toy = {
+      root,
+      forward: new THREE.Vector3(0, 0, -1),
+      up: new THREE.Vector3(0, 1, 0),
+      gripHeight: 1.3,
+      starter,
+      starterKind: 'key' as const,
+      windUp: 0,
+    } as unknown as CarVisualRig;
+
+    for (let i = 0; i < 60; i += 1) rescuer.update(toy, 'repair', 1 / 60);
+    expect(toy.windUp).toBeGreaterThan(2);
+    const child = (
+      rescuer as unknown as {
+        child: {
+          left: { shoulder: THREE.Vector3; wrist: THREE.Vector3 };
+          right: { shoulder: THREE.Vector3; wrist: THREE.Vector3 };
+        };
+      }
+    ).child;
+    expect(child.left.shoulder.distanceTo(child.left.wrist)).toBeLessThan(
+      14.95,
+    );
+    expect(child.right.shoulder.distanceTo(child.right.wrist)).toBeLessThan(
+      14.95,
+    );
+    rescuer.dispose();
+  });
+
+  it('stays off the road during quick nudge straightening', () => {
+    const track = createTrack(AQUARIUM_TRACK);
+    const rescuer = new Rescuer(1, track, AQUARIUM_KEEP_OUT);
+    const sample = track.samples[10];
+    const toy = toyAtPoint(
+      sample.x,
+      sample.y,
+      sample.z,
+      sample.dirX,
+      sample.dirZ,
+    );
+    for (let i = 0; i < 30; i += 1) rescuer.update(toy, 'nudge', 1 / 60);
+    expect(rescuer.mesh.visible).toBe(true);
+    expect(
+      minRoadDistance(track, rescuer.mesh.position.x, rescuer.mesh.position.z),
+    ).toBeGreaterThanOrEqual(track.roadHalfWidth + 4.5);
+    rescuer.dispose();
+  });
 });

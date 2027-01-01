@@ -105,16 +105,21 @@ export class PickupsView {
 
     const boxGeo = new THREE.BoxGeometry(1.15, 1.15, 1.15);
     const boxTex = createQuestionBoxTexture();
-    const boxMat = new THREE.MeshLambertMaterial({ map: boxTex });
+    const boxMat = new THREE.MeshStandardMaterial({
+      map: boxTex,
+      roughness: 0.35,
+      metalness: 0.08,
+    });
     this.ownedGeometries.push(boxGeo);
     this.ownedMaterials.push(boxMat);
     this.ownedTextures.push(boxTex);
     this.boxes = this.createMesh('item_boxes', boxGeo, boxMat, MAX_BOXES);
 
     const screwGeo = createScrewGeometry();
-    const partMat = new THREE.MeshPhongMaterial({
+    const partMat = new THREE.MeshStandardMaterial({
       vertexColors: true,
-      shininess: 65,
+      roughness: 0.24,
+      metalness: 0.78,
     });
     this.ownedGeometries.push(screwGeo);
     this.ownedMaterials.push(partMat);
@@ -125,9 +130,10 @@ export class PickupsView {
     this.nuts = this.createMesh('nuts', nutGeo, partMat, MAX_PARTS);
 
     const marbleGeo = new THREE.SphereGeometry(0.45, 12, 10);
-    const marbleMat = new THREE.MeshPhongMaterial({
+    const marbleMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
-      shininess: 90,
+      roughness: 0.08,
+      metalness: 0.18,
     });
     this.ownedGeometries.push(marbleGeo);
     this.ownedMaterials.push(marbleMat);
@@ -139,7 +145,11 @@ export class PickupsView {
     );
 
     const legoGeo = createLegoGeometry();
-    const legoMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+    const legoMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.24,
+      metalness: 0.04,
+    });
     this.ownedGeometries.push(legoGeo);
     this.ownedMaterials.push(legoMat);
     this.legos = this.createMesh('legos', legoGeo, legoMat, MAX_LEGOS);

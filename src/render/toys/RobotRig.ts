@@ -53,8 +53,8 @@ export class RobotRig extends CarVisualRig {
     super(
       new THREE.MeshStandardMaterial({
         vertexColors: true,
-        roughness: 0.35,
-        metalness: 0.15,
+        roughness: 0.28,
+        metalness: 0.42,
       }),
     );
 

@@ -3,7 +3,12 @@ import { createPrng } from '../sim/prng';
 import { offsetFromCentre, type Track, type TrackSample } from '../sim/track';
 import type { Vec3 } from '../sim/types';
 import { SCENERY_TILE, SceneryBatch } from './SceneryBatch';
-import { createSlotTrackTexture } from './textures';
+import {
+  createSlotTrackBumpTexture,
+  createSlotTrackRoughnessTexture,
+  createSlotTrackTexture,
+  disposeTexture,
+} from './textures';
 
 /**
  * The barrier is drawn this far behind the physical wall: the car collides as a
@@ -83,9 +88,22 @@ export class TrackBuilder {
     this.track = track;
 
     const roadTexture = createSlotTrackTexture();
-    this.ownedTextures.push(roadTexture);
-    const roadMat = new THREE.MeshLambertMaterial({ map: roadTexture });
-    const paintMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+    const roadRoughness = createSlotTrackRoughnessTexture();
+    const roadBump = createSlotTrackBumpTexture();
+    this.ownedTextures.push(roadTexture, roadRoughness, roadBump);
+    const roadMat = new THREE.MeshStandardMaterial({
+      map: roadTexture,
+      roughnessMap: roadRoughness,
+      bumpMap: roadBump,
+      bumpScale: 0.055,
+      roughness: 0.92,
+      metalness: 0.22,
+    });
+    const paintMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.52,
+      metalness: 0.05,
+    });
     this.ownedMaterials.push(roadMat, paintMat);
 
     const road = new SceneryBatch();
@@ -540,7 +558,7 @@ export class TrackBuilder {
       material.dispose();
     }
     for (const texture of this.ownedTextures) {
-      texture.dispose();
+      disposeTexture(texture);
     }
   }
 }

@@ -185,6 +185,10 @@ export function HudOverlay() {
         </div>
       ) : (
         <div className="p-safe relative flex h-full flex-col justify-between">
+          <div className="race-vignette pointer-events-none absolute inset-0" />
+          {isBoosting && (
+            <div className="boost-speed-lines pointer-events-none absolute inset-0" />
+          )}
           <div className="absolute inset-x-0 top-[16%] flex justify-center">
             <RaceMessage />
           </div>
@@ -393,6 +397,10 @@ function SplitView({ player }: { player: 1 | 2 }) {
 
   return (
     <div className="p-safe relative flex min-h-0 min-w-0 flex-1 flex-col justify-between">
+      <div className="race-vignette pointer-events-none absolute inset-0" />
+      {isBoosting && (
+        <div className="boost-speed-lines pointer-events-none absolute inset-0" />
+      )}
       <div className="absolute inset-x-0 top-[18%] flex justify-center">
         <RaceMessage player={player} showGlobalCountdown={false} />
       </div>

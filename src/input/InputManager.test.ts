@@ -41,6 +41,7 @@ describe('readGamepadSlice', () => {
           7: { value: 0.8 }, // RT gas
           5: { pressed: true }, // RB drift
           4: { pressed: true }, // LB item
+          8: { pressed: true }, // Back/Select reset
         },
       }),
     );
@@ -48,6 +49,7 @@ describe('readGamepadSlice', () => {
     expect(analog?.throttle).toBeCloseTo(0.8, 2);
     expect(analog?.drift).toBe(true);
     expect(analog?.useItem).toBe(true);
+    expect(analog?.reset).toBe(true);
 
     const dpad = readGamepadSlice(
       makePad({

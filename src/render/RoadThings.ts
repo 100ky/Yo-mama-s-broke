@@ -296,14 +296,17 @@ export class RoadThings {
   readonly root = new THREE.Group();
   /** In the order of snapshot.movables. */
   private readonly things: readonly Thing[];
-  private readonly solidMaterial = new THREE.MeshLambertMaterial({
+  private readonly solidMaterial = new THREE.MeshStandardMaterial({
     vertexColors: true,
+    roughness: 0.45,
+    metalness: 0.14,
   });
-  private readonly glassMaterial = new THREE.MeshPhongMaterial({
+  private readonly glassMaterial = new THREE.MeshStandardMaterial({
     color: 0xe2f5e6,
     transparent: true,
     opacity: 0.34,
-    shininess: 90,
+    roughness: 0.08,
+    metalness: 0.12,
     depthWrite: false,
   });
   private readonly axis = new THREE.Vector3();

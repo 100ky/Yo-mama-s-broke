@@ -284,9 +284,18 @@ export function RaceResults() {
   }
 
   if (gameMode === 'cup' && cup) {
-    const hasWinner = cup.winnerId !== null;
-    const winnerLabel = cup.winnerId ? labelFor(cup.winnerId) : null;
-    const nextTrack = TRACKS[cup.raceIndex + 1];
+    const isCupRaceScored = !isOnline || cup.lastRace.length > 0;
+    const hasWinner = isCupRaceScored && cup.winnerId !== null;
+    const cupLabelFor = (id: string) =>
+      isOnline
+        ? id === localId
+          ? `${racerName(id)} · Ty`
+          : racerName(id)
+        : labelFor(id);
+    const winnerLabel = cup.winnerId ? cupLabelFor(cup.winnerId) : null;
+    const nextTrack =
+      TRACKS.find((t) => t.id === cup.trackIds[cup.raceIndex + 1]) ??
+      TRACKS[cup.raceIndex + 1];
     const entryById = new Map(cup.lastRace.map((entry) => [entry.id, entry]));
     const medals = ['🥇', '🥈', '🥉'] as const;
 
@@ -297,146 +306,233 @@ export function RaceResults() {
       >
         <div className="receipt relative w-full max-w-md bg-zinc-50 px-6 py-5 font-mono text-sm text-zinc-800">
           <h2 className="text-center text-base font-bold">
-            Šampionát · závod {cup.raceIndex + 1}/{cup.totalRaces}
+            {isOnline ? 'Online šampionát' : 'Šampionát'} · závod{' '}
+            {cup.raceIndex + 1}/{cup.totalRaces}
           </h2>
           <p className="text-center text-xs text-zinc-600">Trať {trackName}</p>
 
-          {hasWinner && winnerLabel && (
-            <div className="mt-2 rounded-lg border-2 border-amber-500 bg-amber-100 px-3 py-2 text-center font-sans text-amber-900">
-              <p className="text-sm font-black">
-                🏆 Vítěz šampionátu: {winnerLabel}!
+          {!isCupRaceScored ? (
+            <>
+              <p className="mt-2 rounded-lg border border-sky-400 bg-sky-50 px-3 py-1.5 text-center font-sans text-xs font-bold text-sky-900">
+                ⏳ Čeká se na dojezd ostatních hráčů…
               </p>
-              <div className="mt-1.5 grid grid-cols-3 gap-1.5 text-xs">
-                {cup.cupOrder.slice(0, 3).map((id, idx) => (
-                  <div
-                    key={id}
-                    className="rounded bg-white/75 px-1.5 py-1 font-bold"
-                  >
-                    <p aria-hidden="true" className="text-base leading-none">
-                      {medals[idx]}
-                    </p>
-                    <p className="mt-0.5 truncate">{labelFor(id)}</p>
-                    <p className="text-[11px] text-amber-800 tabular-nums">
-                      {cup.scores[id] ?? 0} b.
-                    </p>
+              <ol className="mt-3 space-y-1 border-t border-dashed border-zinc-400 pt-3">
+                {standings.map(({ id, totalMs }, i) => {
+                  const isMe = id === localId;
+                  return (
+                    <li
+                      key={id}
+                      className={`flex justify-between gap-2 tabular-nums ${isMe ? 'font-bold' : ''}`}
+                    >
+                      <span className="truncate">
+                        {i + 1}. {cupLabelFor(id)}
+                      </span>
+                      <span className="shrink-0">
+                        {totalMs === null ? 'ještě jede' : formatTime(totalMs)}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ol>
+            </>
+          ) : (
+            <>
+              {hasWinner && winnerLabel && (
+                <div className="mt-2 rounded-lg border-2 border-amber-500 bg-amber-100 px-3 py-2 text-center font-sans text-amber-900">
+                  <p className="text-sm font-black">
+                    🏆 Vítěz šampionátu: {winnerLabel}!
+                  </p>
+                  <div className="mt-1.5 grid grid-cols-3 gap-1.5 text-xs">
+                    {cup.cupOrder.slice(0, 3).map((id, idx) => (
+                      <div
+                        key={id}
+                        className="rounded bg-white/75 px-1.5 py-1 font-bold"
+                      >
+                        <p
+                          aria-hidden="true"
+                          className="text-base leading-none"
+                        >
+                          {medals[idx]}
+                        </p>
+                        <p className="mt-0.5 truncate">{cupLabelFor(id)}</p>
+                        <p className="text-[11px] text-amber-800 tabular-nums">
+                          {cup.scores[id] ?? 0} b.
+                        </p>
+                      </div>
+                    ))}
                   </div>
-                ))}
+                </div>
+              )}
+
+              <ol className="mt-3 space-y-2 border-t border-dashed border-zinc-400 pt-3">
+                {cup.cupOrder.map((id, idx) => {
+                  const entry = entryById.get(id);
+                  const total = cup.scores[id] ?? 0;
+                  const isHuman = isOnline
+                    ? id === localId
+                    : id === PLAYER_CAR_ID ||
+                      (isTwoPlayers && id === SECOND_PLAYER_CAR_ID);
+                  const botPayout = lastBotPayouts[id];
+                  const botBoughtText = formatBought(id);
+                  return (
+                    <li key={id} className={isHuman ? 'font-bold' : ''}>
+                      <div className="flex items-baseline justify-between gap-2 tabular-nums">
+                        <span className="truncate">
+                          {idx + 1}. {cupLabelFor(id)}
+                          {isOnline && postRaceReadyIds.includes(id) && (
+                            <span className="ml-1 font-sans text-xs font-bold text-emerald-700">
+                              ✓
+                            </span>
+                          )}
+                        </span>
+                        <span className="shrink-0">
+                          {total} b.{' '}
+                          {entry && entry.racePoints > 0 && (
+                            <span className="text-emerald-700">
+                              (+{entry.racePoints})
+                            </span>
+                          )}
+                        </span>
+                      </div>
+                      {(entry || botPayout !== undefined) && (
+                        <div className="mt-0.5 flex flex-wrap gap-1 font-sans text-[10px] font-bold">
+                          {entry && (
+                            <span className="rounded bg-zinc-200 px-1.5 py-0.5 text-zinc-800">
+                              {entry.place}. v závodě
+                            </span>
+                          )}
+                          {!isHuman && botPayout !== undefined && (
+                            <span className="rounded bg-sky-100 px-1.5 py-0.5 text-sky-900">
+                              +{botPayout} Kč
+                              {botBoughtText ? ` · 🛒 ${botBoughtText}` : ''}
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
+              </ol>
+
+              <div className="mt-3 border-t border-dashed border-zinc-400 pt-2 tabular-nums">
+                {isTwoPlayers ? (
+                  <>
+                    <p className="flex justify-between font-bold text-emerald-700">
+                      <span>Hráč 1</span>
+                      <span>
+                        +{cup.racePayout + cup.cupBonus} Kč ({money} Kč)
+                      </span>
+                    </p>
+                    <p className="flex justify-between font-bold text-sky-700">
+                      <span>Hráč 2</span>
+                      <span>
+                        +{cup.p2RacePayout + cup.p2CupBonus} Kč ({p2Money} Kč)
+                      </span>
+                    </p>
+                    {(cup.cupBonus > 0 || cup.p2CupBonus > 0) && (
+                      <p className="mt-0.5 text-[11px] text-amber-700">
+                        Z toho bonus za šampionát: 1P +{cup.cupBonus} · 2P +
+                        {cup.p2CupBonus} Kč
+                      </p>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <p className="flex justify-between font-bold text-emerald-700">
+                      <span>Za závod</span>
+                      <span>+{cup.racePayout} Kč</span>
+                    </p>
+                    {cup.cupBonus > 0 && (
+                      <p className="flex justify-between font-bold text-amber-700">
+                        <span>Bonus za šampionát</span>
+                        <span>+{cup.cupBonus} Kč</span>
+                      </p>
+                    )}
+                    <p className="flex justify-between text-xs text-zinc-600">
+                      <span>Kasa celkem</span>
+                      <span>{money} Kč</span>
+                    </p>
+                  </>
+                )}
               </div>
-            </div>
+            </>
           )}
-
-          <ol className="mt-3 space-y-2 border-t border-dashed border-zinc-400 pt-3">
-            {cup.cupOrder.map((id, idx) => {
-              const entry = entryById.get(id);
-              const total = cup.scores[id] ?? 0;
-              const isHuman =
-                id === PLAYER_CAR_ID ||
-                (isTwoPlayers && id === SECOND_PLAYER_CAR_ID);
-              const botPayout = lastBotPayouts[id];
-              const botBoughtText = formatBought(id);
-              return (
-                <li key={id} className={isHuman ? 'font-bold' : ''}>
-                  <div className="flex items-baseline justify-between gap-2 tabular-nums">
-                    <span className="truncate">
-                      {idx + 1}. {labelFor(id)}
-                    </span>
-                    <span className="shrink-0">
-                      {total} b.{' '}
-                      {entry && entry.racePoints > 0 && (
-                        <span className="text-emerald-700">
-                          (+{entry.racePoints})
-                        </span>
-                      )}
-                    </span>
-                  </div>
-                  {(entry || botPayout !== undefined) && (
-                    <div className="mt-0.5 flex flex-wrap gap-1 font-sans text-[10px] font-bold">
-                      {entry && (
-                        <span className="rounded bg-zinc-200 px-1.5 py-0.5 text-zinc-800">
-                          {entry.place}. v závodě
-                        </span>
-                      )}
-                      {!isHuman && botPayout !== undefined && (
-                        <span className="rounded bg-sky-100 px-1.5 py-0.5 text-sky-900">
-                          +{botPayout} Kč
-                          {botBoughtText ? ` · 🛒 ${botBoughtText}` : ''}
-                        </span>
-                      )}
-                    </div>
-                  )}
-                </li>
-              );
-            })}
-          </ol>
-
-          <div className="mt-3 border-t border-dashed border-zinc-400 pt-2 tabular-nums">
-            {isTwoPlayers ? (
-              <>
-                <p className="flex justify-between font-bold text-emerald-700">
-                  <span>Hráč 1</span>
-                  <span>
-                    +{cup.racePayout + cup.cupBonus} Kč ({money} Kč)
-                  </span>
-                </p>
-                <p className="flex justify-between font-bold text-sky-700">
-                  <span>Hráč 2</span>
-                  <span>
-                    +{cup.p2RacePayout + cup.p2CupBonus} Kč ({p2Money} Kč)
-                  </span>
-                </p>
-                {(cup.cupBonus > 0 || cup.p2CupBonus > 0) && (
-                  <p className="mt-0.5 text-[11px] text-amber-700">
-                    Z toho bonus za šampionát: 1P +{cup.cupBonus} · 2P +
-                    {cup.p2CupBonus} Kč
-                  </p>
-                )}
-              </>
-            ) : (
-              <>
-                <p className="flex justify-between font-bold text-emerald-700">
-                  <span>Za závod</span>
-                  <span>+{cup.racePayout} Kč</span>
-                </p>
-                {cup.cupBonus > 0 && (
-                  <p className="flex justify-between font-bold text-amber-700">
-                    <span>Bonus za šampionát</span>
-                    <span>+{cup.cupBonus} Kč</span>
-                  </p>
-                )}
-                <p className="flex justify-between text-xs text-zinc-600">
-                  <span>Kasa celkem</span>
-                  <span>{money} Kč</span>
-                </p>
-              </>
-            )}
-          </div>
         </div>
 
         <div className="flex flex-col gap-3 portrait:flex-row">
-          <button
-            ref={againRef}
-            type="button"
-            onClick={hasWinner ? startRace : nextCupRace}
-            className="min-h-12 cursor-pointer rounded-xl bg-emerald-500 px-6 font-bold text-slate-950 active:bg-emerald-400"
-          >
-            {hasWinner
-              ? 'Nový šampionát'
-              : `Další: ${nextTrack?.name ?? 'závod'} →`}
-          </button>
-          <button
-            type="button"
-            onClick={() => setIsGarageOpen(true)}
-            className="min-h-12 cursor-pointer rounded-xl bg-amber-400 px-6 font-bold text-slate-950 active:bg-amber-300"
-          >
-            {garageLabel}
-          </button>
-          <button
-            type="button"
-            onClick={returnToMenu}
-            className="min-h-12 cursor-pointer rounded-xl bg-slate-800 px-6 font-semibold text-white active:bg-slate-600"
-          >
-            Menu
-          </button>
+          {isOnline ? (
+            <>
+              <button
+                ref={againRef}
+                type="button"
+                disabled={!isCupRaceScored}
+                onClick={() => onlineController.setPostRaceReady(!amPostReady)}
+                className={`min-h-12 cursor-pointer rounded-xl px-6 font-bold disabled:cursor-not-allowed disabled:opacity-60 ${
+                  amPostReady
+                    ? 'bg-sky-400 text-slate-950 active:bg-sky-300'
+                    : 'bg-emerald-500 text-slate-950 active:bg-emerald-400'
+                }`}
+              >
+                {!isCupRaceScored
+                  ? 'Čekám na dojezd…'
+                  : hasWinner
+                    ? totalOnlineHumans <= 1
+                      ? 'Zpět do pokoje'
+                      : amPostReady
+                        ? `✓ Potvrzeno · čekám (${postReadyCount}/${totalOnlineHumans})`
+                        : `Zpět do pokoje (${postReadyCount}/${totalOnlineHumans})`
+                    : totalOnlineHumans <= 1
+                      ? `Další: ${nextTrack?.name ?? 'závod'} →`
+                      : amPostReady
+                        ? `✓ Připraven (${postReadyCount}/${totalOnlineHumans})`
+                        : `Další: ${nextTrack?.name ?? 'závod'} (${postReadyCount}/${totalOnlineHumans})`}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (amPostReady) onlineController.setPostRaceReady(false);
+                  setIsGarageOpen(true);
+                }}
+                className="min-h-12 cursor-pointer rounded-xl bg-amber-400 px-6 font-bold text-slate-950 active:bg-amber-300"
+              >
+                {garageLabel}
+              </button>
+              <button
+                type="button"
+                onClick={() => void onlineController.leaveRoom()}
+                className="min-h-12 cursor-pointer rounded-xl bg-slate-800 px-6 font-semibold text-white active:bg-slate-600"
+              >
+                Opustit online
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                ref={againRef}
+                type="button"
+                onClick={hasWinner ? startRace : nextCupRace}
+                className="min-h-12 cursor-pointer rounded-xl bg-emerald-500 px-6 font-bold text-slate-950 active:bg-emerald-400"
+              >
+                {hasWinner
+                  ? 'Nový šampionát'
+                  : `Další: ${nextTrack?.name ?? 'závod'} →`}
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsGarageOpen(true)}
+                className="min-h-12 cursor-pointer rounded-xl bg-amber-400 px-6 font-bold text-slate-950 active:bg-amber-300"
+              >
+                {garageLabel}
+              </button>
+              <button
+                type="button"
+                onClick={returnToMenu}
+                className="min-h-12 cursor-pointer rounded-xl bg-slate-800 px-6 font-semibold text-white active:bg-slate-600"
+              >
+                Menu
+              </button>
+            </>
+          )}
         </div>
 
         <FinishLivePanel />

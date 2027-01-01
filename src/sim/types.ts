@@ -24,6 +24,9 @@ export interface Quat {
   w: number;
 }
 
+export type StunKind = 'none' | 'spin' | 'daze';
+export type CarryKind = 'none' | 'place' | 'fall' | 'repair' | 'nudge';
+
 export interface InputCommand {
   tick: number;
   /** -1 = reverse/brake, 0 = neutral, 1 = throttle */
@@ -32,11 +35,13 @@ export interface InputCommand {
   steer: number;
   drift: boolean;
   useItem: boolean;
+  reset?: boolean;
 }
 
 /** What steers a car: the same for a player, a bot and later a remote player. */
 export type CarInput = Pick<InputCommand, 'throttle' | 'steer' | 'drift'> & {
   useItem?: boolean;
+  reset?: boolean;
 };
 
 export type ItemKind =
@@ -89,6 +94,10 @@ export interface CarSnapshot {
   isGrounded: boolean;
   /** A hand carries the car to the grid or back to the road it fell off. */
   isHeld: boolean;
+  /** Reason the car is currently carried by a hand. */
+  carryKind: CarryKind;
+  /** Brief grace period after rescue/nudge where weapons and damage are ignored. */
+  isInvulnerable: boolean;
   /** Speed change from hitting a wall or a car in this tick [m/s], 0 without a hit. */
   impact: number;
   /** Bitmask of detached visual parts (bits 0..3). */
@@ -101,8 +110,10 @@ export interface CarSnapshot {
   heldItem: ItemKind | null;
   /** Active speed boost from a boost pad or item. */
   isBoosting: boolean;
-  /** Brief spin-out after getting hit by a weapon. */
+  /** Brief spin-out or daze after getting hit by a weapon. */
   isStunned: boolean;
+  /** Type of active stun effect ('none' when not stunned). */
+  stunKind: StunKind;
   /** 0..1 progress toward the next part shaking loose. */
   wear: number;
   /** Centreline distance past the start line [m], negative on the grid. */

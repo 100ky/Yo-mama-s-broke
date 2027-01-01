@@ -7,7 +7,7 @@ import {
   type PlayerKeyBindings,
 } from '../input/keyBindings';
 import type { TouchSteerMode } from '../input/tiltSteering';
-import { sanitizeNickname } from '../net/protocol';
+import { type OnlineCupMeta, sanitizeNickname } from '../net/protocol';
 import type { SessionDriver } from '../session/SessionDriver';
 import {
   type CareerStats,
@@ -174,6 +174,7 @@ export interface StartOnlineRaceInput {
   readonly racers: readonly RacerDefinition[];
   readonly racerUpgrades: readonly UpgradeLevels[];
   readonly session: SessionDriver;
+  readonly cup?: OnlineCupMeta;
 }
 
 export interface GameStoreState {
@@ -284,6 +285,7 @@ export interface GameStoreState {
   exportSave: () => string;
   importSave: (code: string) => boolean;
   setPlayerCount: (count: 1 | 2) => void;
+  setLastPickedPlayer: (player: 1 | 2) => void;
   pickToy: (toy: ToyKind) => void;
   pickSecondToy: (toy: ToyKind) => void;
   setNickname: (nick: string) => void;
@@ -292,6 +294,14 @@ export interface GameStoreState {
   setOnlinePingMs: (pingMs: number | null) => void;
   setOnlineNotice: (notice: string | null) => void;
   startOnlineRace: (input: StartOnlineRaceInput) => void;
+  applyOnlineCupScore: (payload: {
+    readonly raceIndex: number;
+    readonly standings: readonly Standing[];
+    readonly scores: Readonly<Record<string, number>>;
+    readonly lastRace: readonly CupRaceScoreEntry[];
+    readonly cupOrder: readonly string[];
+    readonly winnerId: string | null;
+  }) => void;
   exitOnlineToLobby: () => void;
   exitOnlineToMenu: (notice?: string | null) => void;
   bindControlKey: (
@@ -589,10 +599,11 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       const p1Toy = getPlayerToy(state);
       return {
         playerCount: count,
-        lastPickedPlayer: count,
+        lastPickedPlayer: 1,
         racers: buildRacers(count, p1Toy, state.secondToy),
       };
     }),
+  setLastPickedPlayer: (player) => set({ lastPickedPlayer: player }),
   pickToy: (toy) =>
     set((state) => {
       const previousP1 = getPlayerToy(state);
@@ -636,15 +647,35 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       const localMaxHp = buildFromUpgrades(
         input.racerUpgrades[localIdx] ?? DEFAULT_UPGRADES,
       ).maxHp;
+      const cupMeta = input.cup;
+      const cupOrder = cupMeta
+        ? [...input.racers.map((r) => r.id)].sort(
+            (a, b) => (cupMeta.scores[b] ?? 0) - (cupMeta.scores[a] ?? 0),
+          )
+        : [];
       return {
         phase: 'racing',
         isOnlineLobbyOpen: false,
         onlineJoinCode: null,
         onlineNotice: null,
         onlinePingMs: null,
-        gameMode: 'classic',
+        gameMode: cupMeta ? 'cup' : 'classic',
         makeWay: null,
-        cup: null,
+        cup: cupMeta
+          ? {
+              raceIndex: cupMeta.raceIndex,
+              totalRaces: cupMeta.totalRaces,
+              trackIds: cupMeta.trackIds,
+              scores: cupMeta.scores,
+              lastRace: [],
+              cupOrder,
+              winnerId: null,
+              racePayout: 0,
+              cupBonus: 0,
+              p2RacePayout: 0,
+              p2CupBonus: 0,
+            }
+          : null,
         online: {
           roomCode: input.roomCode,
           playerId: input.playerId,
@@ -686,6 +717,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       return {
         phase: 'menu',
         isOnlineLobbyOpen: true,
+        gameMode: 'classic',
+        cup: null,
         online: null,
         onlinePingMs: null,
         raceId: state.raceId + 1,
@@ -713,6 +746,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         isOnlineLobbyOpen: false,
         onlineJoinCode: null,
         onlineNotice: notice,
+        gameMode: 'classic',
+        cup: null,
         online: null,
         onlinePingMs: null,
         raceId: state.raceId + 1,
@@ -1160,9 +1195,62 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         isNewRecord: isNewRecord || isRecord,
       };
     }),
+  applyOnlineCupScore: (payload) =>
+    set((state) => {
+      if (
+        state.online === null ||
+        state.gameMode !== 'cup' ||
+        state.cup === null ||
+        state.cup.raceIndex !== payload.raceIndex ||
+        state.payoutAwardedRaceId === state.raceId
+      ) {
+        return state;
+      }
+      const localId = state.online.playerId;
+      const raceIdx = payload.standings.findIndex(({ id }) => id === localId);
+      const racePayout = raceIdx >= 0 ? getPrizeForPlace(raceIdx + 1) : 0;
+      const isFinal = state.cup.raceIndex + 1 >= state.cup.totalRaces;
+      const cupIdx = payload.cupOrder.indexOf(localId);
+      const cupBonus =
+        isFinal && cupIdx >= 0 ? getCupBonusForPlace(cupIdx + 1) : 0;
+      const totalPrize = racePayout + cupBonus;
+      const wonRace = payload.standings[0]?.id === localId;
+      const wonCup = payload.winnerId === localId;
+      return {
+        phase: 'finished',
+        standings: payload.standings,
+        cup: {
+          ...state.cup,
+          scores: payload.scores,
+          lastRace: payload.lastRace,
+          cupOrder: payload.cupOrder,
+          winnerId: payload.winnerId,
+          racePayout,
+          cupBonus,
+        },
+        money: state.money + totalPrize,
+        lastPayout: totalPrize,
+        p2LastPayout: 0,
+        lastBotPayouts: {},
+        lastBotBought: {},
+        stats: {
+          races: state.stats.races + 1,
+          wins: state.stats.wins + (wonRace ? 1 : 0),
+          cupsWon: state.stats.cupsWon + (wonCup ? 1 : 0),
+        },
+        payoutAwardedRaceId: state.raceId,
+      };
+    }),
   finishRace: (standings, bonuses) =>
     set((state) => {
       if (state.payoutAwardedRaceId === state.raceId) {
+        if (state.online !== null && state.gameMode === 'cup') {
+          return { phase: 'finished' };
+        }
+        return { phase: 'finished', standings };
+      }
+      if (state.online !== null && state.gameMode === 'cup' && state.cup) {
+        // Wait for the host's authoritative 'cup-scored' broadcast before scoring & paying out
         return { phase: 'finished', standings };
       }
       const nextBotEconomies: Record<string, RacerEconomy> = {

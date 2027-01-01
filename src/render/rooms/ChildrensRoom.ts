@@ -214,7 +214,11 @@ export class ChildrensRoom extends Room {
     this.addMesh(
       'room_parquet',
       parquet,
-      this.texturedMaterial(createParquetTexture()),
+      this.texturedMaterial(createParquetTexture(), {
+        roughness: 0.36,
+        metalness: 0.04,
+        bumpScale: 0.045,
+      }),
     );
 
     const rug = new SceneryBatch();
@@ -235,7 +239,11 @@ export class ChildrensRoom extends Room {
     this.addMesh(
       'room_bath_floor',
       tiles,
-      this.texturedMaterial(createBathFloorTexture()),
+      this.texturedMaterial(createBathFloorTexture(), {
+        roughness: 0.28,
+        metalness: 0.04,
+        bumpScale: 0.04,
+      }),
     );
   }
 
@@ -593,7 +601,11 @@ export class ChildrensRoom extends Room {
     this.addMesh(
       'room_bath_tiles',
       tiles,
-      this.texturedMaterial(createBathTilesTexture()),
+      this.texturedMaterial(createBathTilesTexture(), {
+        roughness: 0.22,
+        metalness: 0.06,
+        bumpScale: 0.035,
+      }),
     );
     addBathroomScenery(near, alongWalls, this.prng);
     this.addFurniture(near, alongWalls);
