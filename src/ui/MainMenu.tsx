@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { requestTiltPermission } from '../input/tiltSteering';
 import { TARGET_SCORE_OPTIONS } from '../sim/makeWay';
 import { TOYS, type ToyKind } from '../sim/racers';
 import { TRACKS } from '../sim/tracks';
@@ -21,6 +22,12 @@ import { LEAFLET_SHARE } from '../store/menuLayout';
 import { formatTime } from './formatTime';
 import { GarageModal } from './GarageModal';
 import { KeySettingsModal } from './KeySettingsModal';
+import {
+  isFullscreenActive,
+  isFullscreenSupported,
+  subscribeFullscreenChange,
+  toggleMobileFullscreen,
+} from './mobileFullscreen';
 import { MusicButton, MuteButton } from './SoundButtons';
 import { ToyPicture } from './ToyPicture';
 import { TrackPlan } from './TrackPlan';
@@ -65,6 +72,10 @@ export function MainMenu({ onStart, onOpenOnline }: MainMenuProps) {
   const makeWayTargetScore = useGameStore((s) => s.makeWayTargetScore);
   const bestLapsMs = useGameStore((s) => s.bestLapsMs);
   const keyBindings = useGameStore((s) => s.keyBindings);
+  const touchSteerMode = useGameStore((s) => s.touchSteerMode);
+  const setTouchSteerMode = useGameStore((s) => s.setTouchSteerMode);
+  const [isFullscreen, setIsFullscreen] = useState(() => isFullscreenActive());
+  const canFullscreen = isFullscreenSupported();
   const money = useGameStore((s) => s.money);
   const p2Money = useGameStore((s) => s.p2Money);
   const upgrades = useGameStore((s) => s.upgrades);
@@ -89,6 +100,11 @@ export function MainMenu({ onStart, onOpenOnline }: MainMenuProps) {
   const hasAffordableUpgrade =
     canBuy(money, upgrades) ||
     (playerCount === 2 && canBuy(p2Money, p2Upgrades));
+
+  useEffect(() => {
+    setIsFullscreen(isFullscreenActive());
+    return subscribeFullscreenChange(setIsFullscreen);
+  }, []);
 
   // Arrows pick and Enter starts the race right away
   useEffect(() => {
@@ -247,6 +263,50 @@ export function MainMenu({ onStart, onOpenOnline }: MainMenuProps) {
                   className={soundButtonClass}
                   iconClassName="w-[1.95em]"
                 />
+                {canFullscreen && (
+                  <button
+                    type="button"
+                    aria-label={
+                      isFullscreen
+                        ? 'Ukončit celou obrazovku'
+                        : 'Celá obrazovka'
+                    }
+                    title={
+                      isFullscreen
+                        ? 'Ukončit celou obrazovku'
+                        : 'Celá obrazovka'
+                    }
+                    onClick={() => void toggleMobileFullscreen()}
+                    className={`${soundButtonClass} hidden pointer-coarse:flex`}
+                  >
+                    <svg
+                      aria-hidden="true"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2.4"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      className="w-[1.5em] text-ink"
+                    >
+                      {isFullscreen ? (
+                        <>
+                          <path d="M9 4v5H4" />
+                          <path d="M15 4v5h5" />
+                          <path d="M9 20v-5H4" />
+                          <path d="M15 20v-5h5" />
+                        </>
+                      ) : (
+                        <>
+                          <path d="M4 9V4h5" />
+                          <path d="M20 9V4h-5" />
+                          <path d="M4 15v5h5" />
+                          <path d="M20 15v5h-5" />
+                        </>
+                      )}
+                    </svg>
+                  </button>
+                )}
               </div>
             </div>
           </div>
@@ -465,6 +525,23 @@ export function MainMenu({ onStart, onOpenOnline }: MainMenuProps) {
               Klávesy
             </button>
           </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              const next = touchSteerMode === 'tilt' ? 'buttons' : 'tilt';
+              setTouchSteerMode(next);
+              if (next === 'tilt') void requestTiltPermission();
+            }}
+            className="retro-pill hidden shrink-0 cursor-pointer flex-col items-center justify-center px-[0.9em] font-sans font-black text-ink pointer-coarse:flex"
+          >
+            <span aria-hidden="true" className="text-[1.25em] leading-none">
+              {touchSteerMode === 'tilt' ? '📱' : '◀▶'}
+            </span>
+            <span className="mt-[0.18em] text-[0.85em] leading-none whitespace-nowrap">
+              {touchSteerMode === 'tilt' ? 'Naklánění' : 'Tlačítka'}
+            </span>
+          </button>
 
           <button
             type="button"

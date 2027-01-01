@@ -15,6 +15,7 @@ const SAVE: SaveData = {
   muted: true,
   isMusicOff: true,
   autoGas: true,
+  touchSteerMode: 'buttons',
   toy: 'duck',
   toy2: 'robot',
   trackId: 'aquarium',
@@ -94,6 +95,7 @@ describe('saved game', () => {
       bestLapsMs: { snack: 15_000 },
       muted: false,
       playerCount: 3,
+      touchSteerMode: 'wheel',
       keyBindings: [{ gas: 'KeyW' }],
     });
     expect(loadSave()).toEqual({

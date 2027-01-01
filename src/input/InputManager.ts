@@ -19,6 +19,7 @@ export class InputManager {
   private readonly boundKeys = new Set<string>();
   private bindings: PlayerKeyBindings = DEFAULT_KEY_BINDINGS;
   private autoGas = false;
+  private tiltSteer = 0;
   private readonly handleKeyDown: (event: KeyboardEvent) => void;
   private readonly handleKeyUp: (event: KeyboardEvent) => void;
   private readonly handleBlur: () => void;
@@ -82,6 +83,12 @@ export class InputManager {
     this.autoGas = active;
   }
 
+  setTiltSteer(steer: number): void {
+    this.tiltSteer = Number.isFinite(steer)
+      ? Math.max(-1, Math.min(1, steer))
+      : 0;
+  }
+
   sampleCommand(
     tick: number,
     bindings: KeyBindings = this.bindings[0],
@@ -109,12 +116,18 @@ export class InputManager {
       Boolean(gamepad?.useItem);
 
     const kbThrottle = (gas ? 1 : 0) - (brake ? 1 : 0);
-    const kbSteer = (right ? 1 : 0) - (left ? 1 : 0);
+    const digitalSteer = (right ? 1 : 0) - (left ? 1 : 0);
+    const steer =
+      digitalSteer !== 0
+        ? digitalSteer
+        : includeTouch && this.tiltSteer !== 0
+          ? this.tiltSteer
+          : (gamepad?.steer ?? 0);
 
     return {
       tick,
       throttle: kbThrottle !== 0 ? kbThrottle : (gamepad?.throttle ?? 0),
-      steer: kbSteer !== 0 ? kbSteer : (gamepad?.steer ?? 0),
+      steer,
       drift,
       useItem,
     };
@@ -151,6 +164,7 @@ export class InputManager {
   reset(): void {
     this.keys.clear();
     this.touch.clear();
+    this.tiltSteer = 0;
   }
 
   dispose(): void {

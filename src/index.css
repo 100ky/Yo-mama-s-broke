@@ -55,6 +55,14 @@
       max(1.25rem, env(safe-area-inset-left));
   }
 
+  /* Keeps touch buttons well clear of Android edge-swipe Back zones and bottom gesture bar */
+  .touch-pad-safe {
+    padding-top: max(1rem, env(safe-area-inset-top));
+    padding-right: max(3rem, calc(env(safe-area-inset-right) + 1.75rem));
+    padding-bottom: max(1.75rem, calc(env(safe-area-inset-bottom) + 0.75rem));
+    padding-left: max(3rem, calc(env(safe-area-inset-left) + 1.75rem));
+  }
+
   /* Readable on both the bright walls and the dark road */
   .outlined-text {
     -webkit-text-stroke: 0.14em #0f172a;

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { requestTiltPermission } from '../input/tiltSteering';
 import {
   type OnlineControllerState,
   onlineController,
@@ -8,6 +9,12 @@ import { TOYS, type ToyKind } from '../sim/racers';
 import { TRACKS } from '../sim/tracks';
 import { getPlayerToy, useGameStore } from '../store/gameStore';
 import { GarageModal } from './GarageModal';
+import {
+  enterMobileFullscreen,
+  isCoarsePointer,
+  isFullscreenActive,
+  isFullscreenSupported,
+} from './mobileFullscreen';
 import { ToyPicture } from './ToyPicture';
 
 function useOnlineControllerState(): OnlineControllerState {
@@ -405,7 +412,17 @@ export function OnlineLobbyModal() {
                 <button
                   type="button"
                   disabled={isBusy || hasConnectingPeer || !allGuestsReady}
-                  onClick={() => void onlineController.startRace()}
+                  onClick={() => {
+                    if (isCoarsePointer()) {
+                      if (isFullscreenSupported() && !isFullscreenActive()) {
+                        void enterMobileFullscreen();
+                      }
+                      if (useGameStore.getState().touchSteerMode === 'tilt') {
+                        void requestTiltPermission();
+                      }
+                    }
+                    void onlineController.startRace();
+                  }}
                   className="min-h-11 cursor-pointer rounded-xl bg-emerald-500 px-6 text-sm font-black text-slate-950 hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {hasConnectingPeer
@@ -440,9 +457,17 @@ export function OnlineLobbyModal() {
                   <button
                     type="button"
                     aria-pressed={Boolean(me?.ready)}
-                    onClick={() =>
-                      void onlineController.setLobbyReady(!me?.ready)
-                    }
+                    onClick={() => {
+                      if (!me?.ready && isCoarsePointer()) {
+                        if (isFullscreenSupported() && !isFullscreenActive()) {
+                          void enterMobileFullscreen();
+                        }
+                        if (useGameStore.getState().touchSteerMode === 'tilt') {
+                          void requestTiltPermission();
+                        }
+                      }
+                      void onlineController.setLobbyReady(!me?.ready);
+                    }}
                     className={`min-h-11 cursor-pointer rounded-xl px-5 text-sm font-black ${
                       me?.ready
                         ? 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'

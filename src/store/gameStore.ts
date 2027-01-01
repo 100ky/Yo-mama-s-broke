@@ -6,6 +6,7 @@ import {
   type PlayerId,
   type PlayerKeyBindings,
 } from '../input/keyBindings';
+import type { TouchSteerMode } from '../input/tiltSteering';
 import { sanitizeNickname } from '../net/protocol';
 import type { SessionDriver } from '../session/SessionDriver';
 import {
@@ -211,6 +212,8 @@ export interface GameStoreState {
   isMusicOff: boolean;
   /** Optional mobile auto-accelerate toggle. */
   autoGas: boolean;
+  /** Mobile steering mode: tilt phone or touch buttons. */
+  touchSteerMode: TouchSteerMode;
   /** Wallet balance earned by player 1 [Kč]. */
   money: number;
   /** Player 1 garage upgrade levels; everyone starts broke (0/0/0). */
@@ -313,6 +316,7 @@ export interface GameStoreState {
   toggleMuted: () => void;
   toggleMusic: () => void;
   toggleAutoGas: () => void;
+  setTouchSteerMode: (mode: TouchSteerMode) => void;
 }
 
 /** Where the record of a track is saved. A track with another layout has a new one. */
@@ -427,6 +431,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   muted: save.muted,
   isMusicOff: save.isMusicOff ?? false,
   autoGas: save.autoGas ?? false,
+  touchSteerMode: save.touchSteerMode ?? 'tilt',
   money: save.money ?? 0,
   upgrades: save.upgrades ?? DEFAULT_UPGRADES,
   lastPayout: 0,
@@ -548,6 +553,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       muted: imported.muted,
       isMusicOff: imported.isMusicOff ?? false,
       autoGas: imported.autoGas ?? false,
+      touchSteerMode: imported.touchSteerMode ?? 'tilt',
       money: imported.money ?? 0,
       upgrades: nextUpgrades,
       lastPayout: 0,
@@ -1436,6 +1442,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   toggleMuted: () => set((state) => ({ muted: !state.muted })),
   toggleMusic: () => set((state) => ({ isMusicOff: !state.isMusicOff })),
   toggleAutoGas: () => set((state) => ({ autoGas: !state.autoGas })),
+  setTouchSteerMode: (mode) => set({ touchSteerMode: mode }),
 }));
 
 function buildSaveData(state: GameStoreState): SaveData {
@@ -1445,6 +1452,7 @@ function buildSaveData(state: GameStoreState): SaveData {
     muted: state.muted,
     isMusicOff: state.isMusicOff,
     autoGas: state.autoGas,
+    touchSteerMode: state.touchSteerMode,
     toy:
       state.online === null ? getPlayerToy(state) : (save.toy ?? savedToy.kind),
     toy2: state.secondToy,
@@ -1470,6 +1478,7 @@ useGameStore.subscribe((state, previous) => {
     muted,
     isMusicOff,
     autoGas,
+    touchSteerMode,
     racers,
     classicTrack,
     nickname,
@@ -1492,6 +1501,7 @@ useGameStore.subscribe((state, previous) => {
     muted !== previous.muted ||
     isMusicOff !== previous.isMusicOff ||
     autoGas !== previous.autoGas ||
+    touchSteerMode !== previous.touchSteerMode ||
     (online === null && racers !== previous.racers) ||
     classicTrack !== previous.classicTrack ||
     nickname !== previous.nickname ||

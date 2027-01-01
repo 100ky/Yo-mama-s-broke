@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { formatBindingsHint, formatKeyCode } from '../input/keyBindings';
+import { requestTiltPermission } from '../input/tiltSteering';
 import { onlineController } from '../net/OnlineController';
 import { countBrokenParts, type ItemKind } from '../sim/types';
 import { useGameStore } from '../store/gameStore';
@@ -7,6 +8,12 @@ import { KeySettingsModal } from './KeySettingsModal';
 import { LapPanel } from './LapPanel';
 import { LiveStandings } from './LiveStandings';
 import { MiniMap } from './MiniMap';
+import {
+  isFullscreenActive,
+  isFullscreenSupported,
+  subscribeFullscreenChange,
+  toggleMobileFullscreen,
+} from './mobileFullscreen';
 import { RaceMessage } from './RaceMessage';
 import { MusicButton, MuteButton } from './SoundButtons';
 
@@ -242,6 +249,7 @@ export function HudOverlay() {
             <p className="text-xs text-slate-400">
               Pokoj {online.roomCode} · ostatní hráči jedou dál
             </p>
+            <MobileControlsSettings />
             <div className="flex flex-wrap justify-center gap-2">
               <button
                 type="button"
@@ -273,6 +281,7 @@ export function HudOverlay() {
         <div className="pointer-events-auto absolute inset-0 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs">
           <div className="flex flex-col items-center gap-3 rounded-2xl border border-slate-700 bg-slate-900/95 p-6 shadow-xl">
             <h2 className="text-xl font-bold text-white">Pauza</h2>
+            <MobileControlsSettings />
             <div className="flex flex-wrap justify-center gap-2">
               <button
                 type="button"
@@ -449,6 +458,82 @@ function FrameRate() {
   );
 }
 
+function MobileControlsSettings() {
+  const touchSteerMode = useGameStore((s) => s.touchSteerMode);
+  const setTouchSteerMode = useGameStore((s) => s.setTouchSteerMode);
+  const autoGas = useGameStore((s) => s.autoGas);
+  const toggleAutoGas = useGameStore((s) => s.toggleAutoGas);
+  const [isFullscreen, setIsFullscreen] = useState(() => isFullscreenActive());
+  const canFullscreen = isFullscreenSupported();
+
+  useEffect(() => {
+    setIsFullscreen(isFullscreenActive());
+    return subscribeFullscreenChange(setIsFullscreen);
+  }, []);
+
+  return (
+    <div className="hidden w-full flex-col items-center gap-2 rounded-xl border border-slate-700/80 bg-slate-800/70 p-3 pointer-coarse:flex">
+      <p className="text-[11px] font-bold tracking-wider text-slate-300 uppercase">
+        Ovládání na mobilu
+      </p>
+      <div className="flex flex-wrap justify-center gap-2">
+        <div className="flex overflow-hidden rounded-xl border border-slate-600">
+          <button
+            type="button"
+            aria-pressed={touchSteerMode === 'tilt'}
+            onClick={() => {
+              setTouchSteerMode('tilt');
+              void requestTiltPermission();
+            }}
+            className={`min-h-11 cursor-pointer px-3 text-xs font-bold ${
+              touchSteerMode === 'tilt'
+                ? 'bg-sky-500 text-slate-950'
+                : 'bg-slate-900 text-slate-200'
+            }`}
+          >
+            📱 Naklánění
+          </button>
+          <button
+            type="button"
+            aria-pressed={touchSteerMode === 'buttons'}
+            onClick={() => setTouchSteerMode('buttons')}
+            className={`min-h-11 cursor-pointer px-3 text-xs font-bold ${
+              touchSteerMode === 'buttons'
+                ? 'bg-sky-500 text-slate-950'
+                : 'bg-slate-900 text-slate-200'
+            }`}
+          >
+            ◀▶ Tlačítka
+          </button>
+        </div>
+
+        <button
+          type="button"
+          aria-pressed={autoGas}
+          onClick={toggleAutoGas}
+          className={`min-h-11 cursor-pointer rounded-xl border px-3 text-xs font-bold ${
+            autoGas
+              ? 'border-emerald-300 bg-emerald-500 text-slate-950'
+              : 'border-slate-600 bg-slate-900 text-slate-200'
+          }`}
+        >
+          {autoGas ? 'Auto plyn: ZAP' : 'Auto plyn: VYP'}
+        </button>
+
+        {canFullscreen && (
+          <button
+            type="button"
+            onClick={() => void toggleMobileFullscreen()}
+            className="min-h-11 cursor-pointer rounded-xl border border-slate-600 bg-slate-900 px-3 text-xs font-bold text-slate-100 active:bg-slate-700"
+          >
+            {isFullscreen ? 'Okno' : 'Celá obrazovka'}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function RaceButtons({
   compact = false,
   onOnlineMenu,
@@ -458,12 +543,45 @@ function RaceButtons({
 }) {
   const phase = useGameStore((s) => s.phase);
   const togglePause = useGameStore((s) => s.togglePause);
+  const [isFullscreen, setIsFullscreen] = useState(() => isFullscreenActive());
+  const canFullscreen = isFullscreenSupported();
+
+  useEffect(() => {
+    setIsFullscreen(isFullscreenActive());
+    return subscribeFullscreenChange(setIsFullscreen);
+  }, []);
+
   const className = `${
     compact ? 'min-h-10 min-w-10' : 'min-h-11 min-w-11'
   } grid cursor-pointer place-items-center rounded-xl bg-slate-900/85 text-xs font-semibold whitespace-nowrap text-slate-100 active:bg-slate-700 pointer-coarse:min-h-12 pointer-coarse:min-w-12`;
 
   return (
     <div className="pointer-events-auto flex items-center gap-2">
+      {canFullscreen && !isFullscreen && (
+        <button
+          type="button"
+          aria-label="Celá obrazovka"
+          title="Celá obrazovka"
+          onClick={() => void toggleMobileFullscreen()}
+          className={`${className} hidden pointer-coarse:grid`}
+        >
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className="h-5 w-5"
+          >
+            <path d="M4 9V4h5" />
+            <path d="M20 9V4h-5" />
+            <path d="M4 15v5h5" />
+            <path d="M20 15v5h-5" />
+          </svg>
+        </button>
+      )}
       <MusicButton className={className} iconClassName="w-5" />
       <MuteButton className={className} iconClassName="w-5" />
       <button

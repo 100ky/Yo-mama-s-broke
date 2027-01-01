@@ -1,11 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
 import { AudioManager } from './audio/AudioManager';
 import { InputManager } from './input/InputManager';
+import { requestTiltPermission } from './input/tiltSteering';
 import { GameEngine } from './render/GameEngine';
 import { useGameStore } from './store/gameStore';
 import { requestPersistentStorage } from './store/saveStorage';
 import { HudOverlay } from './ui/HudOverlay';
 import { MainMenu } from './ui/MainMenu';
+import {
+  acquireScreenWakeLock,
+  enterMobileFullscreen,
+  isCoarsePointer,
+  isFullscreenActive,
+  isFullscreenSupported,
+} from './ui/mobileFullscreen';
 import { OnlineLobbyModal } from './ui/OnlineLobbyModal';
 import { OrientationGuard } from './ui/OrientationGuard';
 import { RaceResults } from './ui/RaceResults';
@@ -66,15 +74,64 @@ export function App() {
     };
   }, []);
 
+  useEffect(() => {
+    const preventContextMenu = (event: MouseEvent) => {
+      event.preventDefault();
+    };
+    window.addEventListener('contextmenu', preventContextMenu);
+    return () => {
+      window.removeEventListener('contextmenu', preventContextMenu);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (phase !== 'racing' || !isCoarsePointer()) return;
+    const releaseWakeLock = acquireScreenWakeLock();
+
+    if (!window.history.state?.inRace) {
+      window.history.pushState({ inRace: true }, '');
+    }
+    const handlePopState = () => {
+      const {
+        phase: currentPhase,
+        online,
+        togglePause,
+      } = useGameStore.getState();
+      if (currentPhase === 'racing' && online === null) {
+        togglePause();
+      }
+    };
+    window.addEventListener('popstate', handlePopState);
+
+    return () => {
+      window.removeEventListener('popstate', handlePopState);
+      releaseWakeLock();
+    };
+  }, [phase]);
+
+  const prepareMobileRace = () => {
+    if (!isCoarsePointer()) return;
+    if (isFullscreenSupported() && !isFullscreenActive()) {
+      void enterMobileFullscreen();
+    }
+    if (useGameStore.getState().touchSteerMode === 'tilt') {
+      void requestTiltPermission();
+    }
+  };
+
   const handleStart = () => {
     audioManagerRef.current?.unlock();
     void requestPersistentStorage();
+    prepareMobileRace();
     startRace();
   };
 
   const handleOpenOnline = () => {
     audioManagerRef.current?.unlock();
     void requestPersistentStorage();
+    if (isCoarsePointer() && isFullscreenSupported() && !isFullscreenActive()) {
+      void enterMobileFullscreen();
+    }
     openOnlineLobby();
   };
 

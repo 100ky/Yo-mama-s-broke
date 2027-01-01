@@ -108,4 +108,32 @@ describe('InputManager', () => {
     expect(p2).toMatchObject({ throttle: -1, steer: 1, drift: true });
     input.dispose();
   });
+
+  it('applies analog tiltSteer to P1 only, clamps values, yields to digital steer, and clears on reset', () => {
+    const input = new InputManager();
+    input.setTiltSteer(0.45);
+    expect(input.sampleCommand(1).steer).toBeCloseTo(0.45, 5);
+
+    input.setTiltSteer(2);
+    expect(input.sampleCommand(2).steer).toBe(1);
+
+    input.setTiltSteer(-3);
+    expect(input.sampleCommand(3).steer).toBe(-1);
+
+    input.setTiltSteer(Number.NaN);
+    expect(input.sampleCommand(4).steer).toBe(0);
+
+    input.setTiltSteer(0.6);
+    const [p1, p2] = input.sampleCommands(5, 2);
+    expect(p1.steer).toBeCloseTo(0.6, 5);
+    expect(p2.steer).toBe(0);
+
+    input.setTouchAction('left', true);
+    expect(input.sampleCommand(6).steer).toBe(-1);
+    input.setTouchAction('left', false);
+
+    input.reset();
+    expect(input.sampleCommand(7).steer).toBe(0);
+    input.dispose();
+  });
 });

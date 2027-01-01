@@ -264,6 +264,8 @@ export class GameEngine {
     };
 
     window.addEventListener('resize', this.handleResize);
+    document.addEventListener('fullscreenchange', this.handleResize);
+    window.visualViewport?.addEventListener('resize', this.handleResize);
     document.addEventListener('visibilitychange', this.handleVisibilityChange);
     this.renderer.domElement.addEventListener(
       'webglcontextlost',
@@ -885,6 +887,8 @@ export class GameEngine {
     this.disposed = true;
     this.stopLoop();
     window.removeEventListener('resize', this.handleResize);
+    document.removeEventListener('fullscreenchange', this.handleResize);
+    window.visualViewport?.removeEventListener('resize', this.handleResize);
     document.removeEventListener(
       'visibilitychange',
       this.handleVisibilityChange,

@@ -2,6 +2,7 @@ import {
   type PlayerKeyBindings,
   sanitizeKeyBindings,
 } from '../input/keyBindings';
+import type { TouchSteerMode } from '../input/tiltSteering';
 import {
   type CareerStats,
   type PaintFinishId,
@@ -26,6 +27,7 @@ export interface SaveData {
   muted: boolean;
   isMusicOff?: boolean;
   autoGas?: boolean;
+  touchSteerMode?: TouchSteerMode;
   /** The last pick in the menu, missing until there is one. */
   toy?: string;
   toy2?: string;
@@ -53,6 +55,7 @@ interface StoredSave {
   muted?: unknown;
   isMusicOff?: unknown;
   autoGas?: unknown;
+  touchSteerMode?: unknown;
   toy?: unknown;
   toy2?: unknown;
   trackId?: unknown;
@@ -81,6 +84,7 @@ function readSave(json: string): SaveData | null {
     muted,
     isMusicOff,
     autoGas,
+    touchSteerMode,
     toy,
     toy2,
     trackId,
@@ -113,6 +117,9 @@ function readSave(json: string): SaveData | null {
   };
   if (isMusicOff === true) save.isMusicOff = true;
   if (autoGas === true) save.autoGas = true;
+  if (touchSteerMode === 'tilt' || touchSteerMode === 'buttons') {
+    save.touchSteerMode = touchSteerMode;
+  }
   const savedToy2 = asText(toy2);
   if (savedToy2 !== undefined) save.toy2 = savedToy2;
   const savedNickname = asText(nickname);
